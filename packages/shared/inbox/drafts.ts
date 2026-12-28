@@ -20,7 +20,9 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync,
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseInboxGitUrl } from "@plannotator/core/inbox-git-url";
+import { standingReplyDraftTags } from "@plannotator/core/inbox-reply-draft";
 import { startPlaceOf, startPlaceRuntime } from "@plannotator/core/inbox-start-place";
+import { standingReplyMentions } from "@plannotator/core/inbox-thread-mention";
 import {
   type InboxDraftStartPlace,
   type InboxStartIn,
@@ -324,7 +326,7 @@ export function checkInboxDraftIds(input: unknown, list: string): string[] {
 export function saveInboxDraft(
   inboxDirPath: string,
   id: unknown,
-  input: { body?: unknown; to?: unknown; project?: unknown; files?: unknown; base?: unknown; thread_name?: unknown; card?: unknown; pulls?: unknown; board_request?: unknown; ship_it?: unknown; coordinator?: unknown; coordinator_welcome?: unknown; start?: unknown; start_in?: unknown; start_place?: unknown },
+  input: { body?: unknown; to?: unknown; project?: unknown; files?: unknown; base?: unknown; thread_name?: unknown; card?: unknown; pulls?: unknown; board_request?: unknown; ship_it?: unknown; coordinator?: unknown; coordinator_welcome?: unknown; start?: unknown; start_in?: unknown; start_place?: unknown; mentions?: unknown; tags?: unknown },
   at: string,
 ): InboxDraft {
   if (!isInboxId("drf", id)) throw new InboxError("validation_error", "id: a draft id (drf_…).", { field: "id" });
@@ -347,6 +349,9 @@ export function saveInboxDraft(
   const startIn = input.start_in === undefined || input.start_in === null ? null : input.start_in;
   if (startIn !== null && !isInboxStartIn(startIn)) throw new InboxError("validation_error", `start_in: ${["inbox", ...INBOX_START_IN_PLACES].map((p) => `"${p}"`).join(", ")}, or null.`, { field: "start_in" });
   const startPlace = checkStartPlace(input.start_place, startIn);
+  // The threads and agents the words name: only what stands in them is kept, and none ever refuses the save.
+  const mentions = standingReplyMentions(body, input.mentions);
+  const tags = standingReplyDraftTags(body, input.tags);
   const base = input.base === undefined ? null : input.base;
   if (base !== null && typeof base !== "string") throw new InboxError("validation_error", "base: the updated_at you read, or null to create.", { field: "base" });
   const existing = readInboxDraft(inboxDirPath, id);
@@ -390,6 +395,8 @@ export function saveInboxDraft(
     ...(start ? { start } : {}),
     ...(startIn ? { start_in: startIn } : {}),
     ...(startPlace ? { start_place: startPlace } : {}),
+    ...(mentions.length > 0 ? { mentions } : {}),
+    ...(tags.length > 0 ? { tags } : {}),
   };
   const dir = draftsDir(inboxDirPath);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
