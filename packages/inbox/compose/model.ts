@@ -188,6 +188,18 @@ export function suggestThreadName(body: string, files: readonly string[] = []): 
   return suggestPersonThreadName(body, { files });
 }
 
+/**
+ * The words a name is suggested from: each mentioned thread and each `@` name cut out, a comma in its place (which ends
+ * a name), or the new thread would take the name of the thread it points to.
+ */
+export function topicWords(body: string, mentions: InboxDraft['mentions'] = [], tags: InboxDraft['tags'] = []): string {
+  let words = body;
+  for (const { at, label } of [...mentions].sort((a, b) => b.at - a.at)) if (words.startsWith(label, at)) words = `${words.slice(0, at)},${words.slice(at + label.length)}`;
+  // The longest first: "@Claude" is not cut out of "@Claude Code".
+  for (const { label } of [...tags].sort((a, b) => b.label.length - a.label.length)) words = words.replaceAll(`@${label}`, ',');
+  return words;
+}
+
 /** What the chip shows: the typed name, else the suggestion. */
 export function shownThreadName(state: ThreadNameState, suggested: string): string {
   return state.edited ? state.typed : suggested;

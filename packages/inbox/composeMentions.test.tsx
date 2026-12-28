@@ -15,6 +15,7 @@ import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import type { InboxListRow } from '@plannotator/core/inbox-types';
 import type { DraftView, StartThreadInput } from './api';
 import type { ComposeRequest } from './compose/ComposeDialog';
+import { suggestThreadName, topicWords } from './compose/model';
 
 const hasDom = typeof document !== 'undefined';
 const { ComposeDialog } = (hasDom ? await import('./compose/ComposeDialog') : {}) as typeof import('./compose/ComposeDialog');
@@ -169,15 +170,12 @@ const pressSend = () =>
     dialog()!.querySelector<HTMLButtonElement>('[data-compose-send]')!.click();
   });
 
-test.skipIf(!hasDom)("a reopened draft's Send tells the agent which thread its words mean; its name stays the person's words", async () => {
+test.skipIf(!hasDom)("a reopened draft's Send tells the agent which thread its words mean", async () => {
   await open(draftOf('Read Rate limit, then start.', { mentions: [MENTION] }));
   await pressSend();
   await until(() => sent.length === 1, 'the Send');
   expect(sent[0]!.body).toContain(`Read ${INBOX_THREAD_MENTION_WORDS.inline(1, THREAD)}, then start.`);
   expect(sent[0]!.body).toContain(INBOX_THREAD_MENTION_WORDS.read(THREAD));
-  // The name it suggests comes from the person's words, never from the reference.
-  expect(sent[0]!.thread_name).toBeTruthy();
-  expect(sent[0]!.thread_name).not.toContain('thread 1');
 });
 
 test.skipIf(!hasDom)('/ship at the head of the words leaves the mention standing', async () => {
@@ -251,4 +249,13 @@ test.skipIf(!hasDom)('opened from the row menu, the message starts with the thre
   await pressSend();
   await until(() => sent.length === 1, 'the Send');
   expect(sent[0]!.body.startsWith(`${INBOX_THREAD_MENTION_WORDS.inline(1, THREAD)}, ${INBOX_THREAD_MENTION_WORDS.inline(2, OTHER)} say the same thing twice`)).toBe(true);
+});
+
+test.skipIf(!hasDom)('a new thread is never named after a thread or an agent its words name', async () => {
+  await open(draftOf('Do for billing what Rate limit did', { mentions: [{ ...MENTION, at: 20 }] }));
+  await pressSend();
+  await until(() => sent.length === 1, 'the Send');
+  expect(sent[0]).toMatchObject({ thread_name: 'Billing', thread_name_auto: true });
+  expect(suggestThreadName(topicWords('@Claude Code and @Claude look at the paste bug', [], [{ session: 'a', label: 'Claude' }, { session: 'b', label: 'Claude Code' }]))).toBe('Paste bug');
+  expect(suggestThreadName(topicWords('Continue Rate limit', [{ ...MENTION, at: 9 }]))).toBe('Continue');
 });

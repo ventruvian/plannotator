@@ -102,7 +102,7 @@ import {
   SCRATCH_PICK,
   sendThreadName,
   keptStart,
-  suggestThreadName,
+  suggestThreadName, topicWords,
   threadNameStateOf,
   type ThreadNameState,
   type ComposeTarget,
@@ -589,9 +589,11 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const uploadIds = files.uploaded.map((u) => u.upload_id);
   // The chip's suggestion, worked out a moment after typing stops; the same name again changes nothing on screen.
   const fileNames = files.files.map((file) => file.name).join('\n');
-  const [suggested, setSuggested] = useState(() => suggestThreadName(shipIt.split(body).words, fileNames ? fileNames.split('\n') : []));
+  const picks = useRef({ mentions: request.draft?.mentions ?? seed.mentions, tags: request.draft?.tags });
+  const suggestNow = () => suggestThreadName(shipIt.split(topicWords(body, picks.current.mentions, picks.current.tags)).words, fileNames ? fileNames.split('\n') : []);
+  const [suggested, setSuggested] = useState(suggestNow);
   useEffect(() => {
-    const timer = setTimeout(() => setSuggested(suggestThreadName(shipIt.split(body).words, fileNames ? fileNames.split('\n') : [])), 250);
+    const timer = setTimeout(() => setSuggested(suggestNow()), 250);
     return () => clearTimeout(timer);
   }, [body, fileNames]);
   // New review names its thread from what it reviews, not from the words.
@@ -734,7 +736,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       return;
     }
     // The chip's suggestion as it would be once typing settles: never one a moment old.
-    const named = sendThreadName(nameState, nameState.edited ? '' : (reviewName ?? suggestThreadName(shipIt.split(body).words, fileNames ? fileNames.split('\n') : [])));
+    const named = sendThreadName(nameState, nameState.edited ? '' : (reviewName ?? suggestNow()));
     if ('error' in named && !viaAssistant) return void setNameError(named.error);
     const given = start && !viaAssistant ? startNameOf(startName) : null;
     if (given && 'error' in given) return void (setError(given.error), startNameField(dialogRef.current)?.focus());
@@ -1268,8 +1270,9 @@ export function ComposeDialog(props: ComposeDialogProps) {
     to: { selected: toSelected, start: pickStart, pick: pickSession, launch: toStart, ref: toRef },
   });
 
-  const tagsNow = tagsKey(tags.save(body, swarm.leftOut));
-  useEffect(() => setTagged(tagsNow), [tagsNow]);
+  const kept = tags.save(body, swarm.leftOut);
+  picks.current = { mentions: [...mentions.standing], tags: kept };
+  useEffect(() => setTagged(tagsKey(kept)), [tagsKey(kept)]);
 
   const reviewRows = box && (
     <ReviewRows
