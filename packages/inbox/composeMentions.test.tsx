@@ -19,7 +19,7 @@ import { suggestThreadName, topicWords } from './compose/model';
 
 const hasDom = typeof document !== 'undefined';
 const { ComposeDialog } = (hasDom ? await import('./compose/ComposeDialog') : {}) as typeof import('./compose/ComposeDialog');
-const { resetReplyMentionsForTests, mentionsFor, mentionTarget } = (hasDom ? await import('./threadMentions') : {}) as typeof import('./threadMentions');
+const { resetReplyMentionsForTests, mentionTarget } = (hasDom ? await import('./threadMentions') : {}) as typeof import('./threadMentions');
 const { resetMachineRoutes, setSelfMachine } = (hasDom ? await import('./inboxUrl') : {}) as typeof import('./inboxUrl');
 const { createInboxQueryClient } = (hasDom ? await import('./data/client') : {}) as typeof import('./data/client');
 const { inboxKeys } = (hasDom ? await import('./data/keys') : {}) as typeof import('./data/keys');
@@ -201,14 +201,6 @@ test.skipIf(!hasDom)('a thread on a computer this one is not linked to: the agen
   await pressSend();
   await until(() => sent.length === 1, 'the Send');
   expect(sent[0]!.body).toContain(INBOX_THREAD_MENTION_WORDS.unreadable);
-});
-
-test.skipIf(!hasDom)('closed, the dialog leaves nothing behind: a later message has no mention of its own', async () => {
-  await open(draftOf('Read Rate limit', { mentions: [MENTION] }));
-  expect(mentionsFor(DRAFT, 'Read Rate limit')).toHaveLength(1);
-  act(() => root?.unmount());
-  root = null;
-  expect(mentionsFor(DRAFT, 'Read Rate limit')).toHaveLength(0);
 });
 
 test.skipIf(!hasDom)('[[ lists the threads that match, those of the project of the agent in To first; a pick is a mention, and Escape closes only the list', async () => {

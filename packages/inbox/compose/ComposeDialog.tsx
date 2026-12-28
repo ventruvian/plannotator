@@ -55,7 +55,7 @@ import { isLongPaste } from './pastedText';
 import { useComposeSessions } from './useComposeSessions';
 import { useMachineLaunches } from './useMachineLaunches';
 import { heldStartOf, useHeldReads, useHeldStarts } from './heldStart';
-import { EndedNote, EndedTo, HeldStartNote, NoAgentNote, StartNotes } from './ComposeNotes';
+import { DraftConflict, EndedNote, EndedTo, HeldStartNote, NoAgentNote, StartNotes } from './ComposeNotes';
 import { DraftFoot } from './DraftFoot';
 import { linkedToMachines } from './linkedToMachines';
 import { useLinkedTarget } from './useLinkedTarget';
@@ -1379,28 +1379,15 @@ export function ComposeDialog(props: ComposeDialogProps) {
         // Kept, unseen, while the details say it: the button under a press that closes them must not move.
         <div className="ib-cp-error" role={errorInDetails ? undefined : 'alert'} data-compose-error={errorInDetails ? undefined : ''} data-in-details={errorInDetails ? '' : undefined}>
           {error}
-          {conflict && (
-            <span className="ib-cp-conflict">
-              <button type="button" className="ib-lnk" onClick={() => void keepDraft()}>
-                Keep mine
-              </button>
-              <button
-                type="button"
-                className="ib-lnk"
-                onClick={() => {
-                  autosave.landed(conflict);
-                  setBody(conflict.body);
-                  mentions.adopt(conflict); tags.adopt(conflict.tags);
-                  setNameState(threadNameStateOf(conflict));
-                  setChosen(conflict.to?.session ?? null);
-                  setConflict(null);
-                  setError(null);
-                }}
-              >
-                Use the other
-              </button>
-            </span>
-          )}
+          {conflict && <DraftConflict onMine={() => void keepDraft()} onOther={() => {
+            autosave.landed(conflict);
+            setBody(conflict.body);
+            mentions.adopt(conflict); tags.adopt(conflict.tags);
+            setNameState(threadNameStateOf(conflict));
+            setChosen(conflict.to?.session ?? null);
+            setConflict(null);
+            setError(null);
+          }} />}
         </div>
       )}
       {phoneStartIn}

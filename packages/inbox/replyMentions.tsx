@@ -332,10 +332,10 @@ export function useReplyMentions({ threadId, text, fieldRef, wrapRef, voiceLive,
 
   // The reply the person writes in is the one a phone's Mention in reply goes to, until they empty it.
   useEffect(() => {
-    if (!outside || what !== 'reply' || !fieldRef.current || fieldRef.current.ownerDocument.activeElement !== fieldRef.current) return;
+    if (!outside || reader || !fieldRef.current || fieldRef.current.ownerDocument.activeElement !== fieldRef.current) return;
     if (text.trim() !== '') noteReplyThread(threadId);
     else forgetReplyThread(threadId);
-  }, [outside, what, text, threadId, fieldRef, noteReplyThread, forgetReplyThread]);
+  }, [outside, !reader, text, threadId, fieldRef, noteReplyThread, forgetReplyThread]);
 
   // The way in from outside: the row menu's Mention in reply, a phone's sheet.
   useEffect(() => (outside ? registerMentionTaker(threadId, (refs) => void putInRef.current(refs, null)) : undefined), [threadId, outside, registerMentionTaker]);
