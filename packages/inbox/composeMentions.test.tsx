@@ -259,3 +259,15 @@ test.skipIf(!hasDom)('a new thread is never named after a thread or an agent its
   expect(suggestThreadName(topicWords('@Claude Code and @Claude look at the paste bug', [], [{ session: 'a', label: 'Claude' }, { session: 'b', label: 'Claude Code' }]))).toBe('Paste bug');
   expect(suggestThreadName(topicWords('Continue Rate limit', [{ ...MENTION, at: 9 }]))).toBe('Continue');
 });
+
+test.skipIf(!hasDom)('opened from the row menu and closed again, nothing is kept until something is written', async () => {
+  const mentions = [{ id: THREAD, title: 'Rate limit', project: 'ledger' }];
+  await open(null, { mentions });
+  expect(field().value).toBe('Rate limit ');
+  await act(async () => void window.dispatchEvent(new Event('pagehide')));
+  expect(saves).toEqual([]);
+  await type('Rate limit applies here too');
+  await act(async () => void window.dispatchEvent(new Event('pagehide')));
+  await until(() => saves.length > 0, 'the draft save');
+  expect(saves.at(-1)).toMatchObject({ body: 'Rate limit applies here too', mentions: [{ thread_id: THREAD, at: 0 }] });
+});

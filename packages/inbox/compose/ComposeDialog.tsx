@@ -618,10 +618,10 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const imeHold = useImeCancelHold();
 
   // Nothing written: no words, no files, no typed thread name. An empty compose is never kept as a draft.
-  const empty = body.trim() === '' && files.files.length === 0 && threadName.trim() === '';
-  const saved = draftSnapshot(draft);
+  const own = !draft && body === seed.text ? '' : body; // Opened to mention threads: nothing is written yet.
+  const empty = own.trim() === '' && files.files.length === 0 && threadName.trim() === '';
   const offersAssistant = !box && !card && !pulls && !transport && !co.on, viaAssistant = useAssistantTo(request.draft?.to) && offersAssistant; // A plain New message only: others' Sends carry more.
-  const dirty = isDirty({ body, session: viaAssistant ? ASSISTANT_DRAFT_TO.session : chosen, files: uploadIds, threadName, board: boardRequest, startIn: startsIn.kept, coordinator: co.kept, mentions: mentions.key, tags: tagged }, saved, draft !== null) || files.uploading;
+  const dirty = isDirty({ body: own, session: viaAssistant ? ASSISTANT_DRAFT_TO.session : chosen, files: uploadIds, threadName, board: boardRequest, startIn: startsIn.kept, coordinator: co.kept, mentions: mentions.key, tags: tagged }, draftSnapshot(draft), draft !== null) || files.uploading;
   // A draft from the first key: saved after a pause in typing, and as the page hides or goes (composeAutosave.ts).
   const autosave = useComposeAutosave({ id: draftId.current, opened: request.draft?.updated_at ?? null, fresh: !request.draft, keeps: keepsDrafts, unsaved: dirty, empty, ready: !files.uploading && busy === null && !conflict && body.length <= INBOX_DRAFT_BODY_MAX, written: [body, mentions.key, tagged, threadName, uploadIds.join(','), viaAssistant ? ASSISTANT_DRAFT_TO.host : (chosen ?? ''), boardRequest, startsIn.kept ?? '', co.kept].join('\u0000'), input: (base) => draftInput(base), onDraft: (held) => (setDraft(held), setError((said) => (said === saveError.current ? null : said))) });
   const projectName = current?.name ?? null;
@@ -637,16 +637,16 @@ export function ComposeDialog(props: ComposeDialogProps) {
         dialog.setAttribute('open', '');
       }
     } else dialog.setAttribute('open', '');
+    const text = textRef.current;
+    text?.setSelectionRange(text.value.length, text.value.length); // After the words it opens with, focused now or later.
     // A plain New message starts on To (empty: the person picks first); a draft or "Message <host>" starts in the message.
     if (!box && (opening.focus === 'to' || (phone && co.on)) && toRef.current) {
       toRef.current.focus();
       return;
     }
-    const text = textRef.current;
     // Asked first (no words yet): the choice in force, Local, as the first step's own first stop.
     if (!text) return void dialog.querySelector<HTMLElement>('[data-review-choice]:checked')?.focus();
     text.focus();
-    text.setSelectionRange(text.value.length, text.value.length);
     const held = takeHeldKeys(); if (held) setBody((was) => was + held);
   }, []);
 
