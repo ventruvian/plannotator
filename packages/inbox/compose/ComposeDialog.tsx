@@ -192,9 +192,9 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const boardRequest = !card && boardOn;
   // The thread's name (its chip): follows the message until the person types in it (ThreadNameChip).
   const [nameState, setNameState] = useState<ThreadNameState>(() => threadNameStateOf(request.draft ?? (request.threadName ?? (box && typed.threadName) ? { thread_name: request.threadName ?? typed.threadName! } : null)));
-  // To's running agent as the person chose it, and the one "Send to X instead" has in To's place for now (swarm/useSwarmPicks.tsx).
-  const [ownChosen, setOwnChosen] = useState<string | null>(opening.chosen), [instead, setInstead] = useState<string | null>(null);
-  const chosen = instead ?? ownChosen, setChosen = (session: string | null) => (setInstead(null), setOwnChosen(session));
+  // To's running agent as the person chose it, those `@` put in an empty To (useComposeTags.ts), and the one "Send to X instead" has there for now (swarm/useSwarmPicks.tsx).
+  const [ownChosen, setOwnChosen] = useState<string | null>(opening.chosen), [filled, setFilled] = useState<readonly string[]>([]), [instead, setInstead] = useState<string | null>(null);
+  const setChosen = (session: string | null) => (setInstead(null), setFilled([]), setOwnChosen(session));
   // The name typed over To's "New <agent> session" (StartName.tsx): kept while the person switches agents.
   const [startName, setStartName] = useState('');
   // A paste is said in the dialog's own polite region (the window's is outside the modal dialog).
@@ -236,7 +236,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       ? { agent: kept.agent, projectId: `folder:${kept.folder}`, machine: kept.machine, folder: { path: kept.folder, name: kept.name, ...(kept.create ? { create: true } : {}), ...(clone ? { clone } : {}) } }
       : null;
   });
-  const startPick = instead ? null : ownStart;
+  const startPick = instead || filled.length > 0 ? null : ownStart;
   // A reopened draft's new folder that is there by now is no longer made or cloned (D9): one read, when the draft opens.
   useEffect(() => {
     const kept = request.draft?.start;
@@ -272,7 +272,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   // A link's PR in no project: nowhere is wrong, and a new scratch folder is the default where launching can.
   const linkScratch = !!linkOnly && linkOnly.projects.length === 0;
   const projects = useMemo(() => (model?.projects ?? []).filter((g) => !onlyProjects || (g.project.id !== null && onlyProjects.includes(g.project.id))), [model, onlyProjects?.join()]);
-  const { linkedSessions, target, targetOn, targetMachineName, anyLive, targetApart } = useLinkedTarget(otherMachines, there, projects, chosen);
+  const { linkedSessions, chosen, target, targetOn, targetMachineName, anyLive, targetApart } = useLinkedTarget(otherMachines, there, projects, instead ?? ownChosen, instead ? undefined : filled);
   const groups = useMemo(() => composeGroups(projects, current, lastSent), [projects, current, lastSent]);
   // Launch: a new session To names instead of a live one (the agent, and the project it starts in).
   // For a pull request (`pulls`): only its projects and no scratch folder, so the default start is where its agent works and nothing else is offered.
@@ -612,7 +612,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const [tagged, setTagged] = useState(() => tagsKey(request.draft?.tags));
   useEffect(() => {
     sendKey.current = newUuid();
-  }, [body, mentions.key, tagged, chosen, start?.agent, start?.project.id, start?.machine, threadName, uploadIds.join(','), boardChip && boardRequest, reviewKind, reviewChanges, boxPull?.id]);
+  }, [body, mentions.key, chosen, start?.agent, start?.project.id, start?.machine, threadName, uploadIds.join(','), boardChip && boardRequest, reviewKind, reviewChanges, boxPull?.id]);
   const imeHold = useImeCancelHold();
 
   // Nothing written: no words, no files, no typed thread name. An empty compose is never kept as a draft.
@@ -805,6 +805,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       const sent: ComposeSent = { threadId: result.thread_id, session: sentTo.session, host: sentTo.host, ...(!start && target?.runtime ? { runtime: target.runtime } : {}), projectName: machine ? sentTo.projectName : (result.project?.name ?? sentTo.projectName), draftId: draft?.id ?? null, cardId: card?.id ?? null, pullKeys: pulls?.keys ?? null, pullAsk: boxPull ? reviewBoxPullAsk(box?.ask, body).kind : pulls ? pullLaunchAsk(body, pulls.ask_line) : null, ...(start ? { launched: true } : {}), ...(machine ? { machine } : {}), ...co.sent, madeCoordinator: result.coordinator ?? result.coordinator_error };
       for (const tell of [props.onSent, request.onSent, co.onSent, reviewWork.comments?.onSent]) tell?.(sent); // The review page's comments, only when they went (their own work).
     } catch (cause) {
+      const older = cause instanceof InboxApiError ? olderTakesOneAgent(cause.message, startMachineName ?? targetMachineName) : null;
       if (cause instanceof InboxHeldError && (start?.machine || targetOn) && props.onHeld) {
         // That machine's Inbox could not take it now (asleep, or slow): it waits in this Inbox's outbox and starts there
         // when it is back. Compose closes; the window's toast offers Cancel while it has not left.
@@ -822,13 +823,13 @@ export function ComposeDialog(props: ComposeDialogProps) {
           files: uploadIds,
           words: { body, ...(mentions.standing.length ? { mentions: [...mentions.standing] } : {}), tags: tags.save(body), ...(threadName ? { thread_name: threadName } : {}), ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}) },
         }));
-      } else if (cause instanceof InboxApiError && ['session_not_live', 'tag_needs_update', 'folder_missing', 'agent_unavailable'].includes(cause.code)) {
-        // Checked before anything is written: nothing was sent, and the words say which agent is gone, To's or one the
-        // words name. The re-read strikes the folder through, or drops the agent's row. The next press has its own key:
-        // under this one a linked computer's Send is answered with the refusal again (inbox-outbox.ts).
+      } else if (cause instanceof InboxApiError && (older || ['session_not_live', 'tag_needs_update', 'folder_missing', 'agent_unavailable'].includes(cause.code))) {
+        // Checked before anything is written: nothing was sent, and the error names the agent that is gone. The re-read
+        // strikes the folder through, or drops the agent's row. The next press has its own key: a linked computer's
+        // outbox answers this one with the refusal for good (inbox-outbox.ts).
         sendKey.current = newUuid();
         void load();
-        setError(cause.message);
+        setError(older ?? cause.message);
       } else if (cause instanceof InboxApiError && cause.code === 'trust_warning_changed') {
         // The folder changed since its reading: nothing was trusted or sent. The new reading, shown; the next press is on it.
         await load();
@@ -843,7 +844,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       } else if (cause instanceof InboxApiError && cause.code === 'project_unresolved') {
         // git did not answer in time (#1919): the server's words are for an agent; the person presses Send again.
         setError('Could not tell which project that session works in: git did not answer in time. Nothing was sent; press Send again.');
-      } else setError(cause instanceof InboxApiError ? (startsIn.refused(cause.code), olderTakesOneAgent(cause.message, startMachineName ?? targetMachineName) ?? cause.message) : 'The message was not sent. Send again to retry.');
+      } else setError(cause instanceof InboxApiError ? (startsIn.refused(cause.code), cause.message) : 'The message was not sent. Send again to retry.');
     } finally {
       setBusy(null);
     }
@@ -1231,7 +1232,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const toOpensOn = targetOn ?? start?.machine ?? HERE;
   const swarmOn = useSwarmSwitch(), beside = useRef<string[]>([]);
   // `@` in the words: until the running agents are read, it is plain text.
-  const tags = useComposeTags({ on: !transport && !box && !co.on && !viaAssistant && !!model, kept: request.draft?.tags, words: body, machines: toMachines, selfId: selfView?.id ?? null, to: target?.session ?? null, toOpen: !target && !start && !(chosen && there.machines.some((m) => !m.self && m.state === 'online' && !there.reads.has(m.id))), pickTo: (to) => (setStartPick(null), setChosen(to)), beside: () => beside.current, instead, endInstead: () => setInstead(null) });
+  const tags = useComposeTags({ on: !transport && !box && !co.on && !viaAssistant && !!model, kept: request.draft?.tags, words: body, machines: toMachines, selfId: selfView?.id ?? null, to: target?.session ?? null, toOpen: !target && !start && !(chosen && there.machines.some((m) => !m.self && m.state === 'online' && !there.reads.has(m.id))), filled, fill: setFilled, pickTo: (to) => (setStartPick(null), setChosen(to)), beside: () => beside.current, instead, endInstead: () => setInstead(null) });
   const swarm = useSwarmPicks({
     nameOf,
     on: !transport && !box, swarm: swarmOn, held: co.on, // Coordinator ticked: no other agents here; the picks come back unticked.
@@ -1253,8 +1254,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const kept = tags.save(body);
   picks.current = { mentions: [...mentions.standing], tags: kept }; beside.current = swarm.beside;
   useEffect(() => setTagged(tagsKey(kept)), [tagsKey(kept)]);
-  // Other agents, or the same ones asked instead of added, are another message: its own key. Not one more thing known of them.
-  useEffect(() => void (sendKey.current = newUuid()), [swarm.who]);
+  useEffect(() => void (sendKey.current = newUuid()), [swarm.who]); // Other agents, or the same ones asked instead of added, are another message.
 
   const reviewRows = box && (
     <ReviewRows

@@ -291,6 +291,23 @@ test.skipIf(!hasDom)('Keep draft: the sidebar\'s Drafts row and the Drafts page 
   expect((await drafts()).map((d) => d.body)).toEqual(['Idea: group the list by session.']);
 });
 
+test.skipIf(!hasDom)('a deleted draft, undone, still names the agents its words do', async () => {
+  const id = 'drf_01M4XZ7Q2V8D9C1X5RZ3N0AB4T';
+  const named = { body: 'Ask @Codex about the refunds', tags: [{ session: 'ses_codex', label: 'Codex' }] };
+  const own = async () => (await drafts()).find((d) => d.id === id);
+  expect((await loopback(`/api/inbox/drafts/${id}`, 'POST', JSON.stringify({ ...named, to: null, project: null, files: [], base: null }))).status).toBe(200);
+  const el = await renderApp('#drafts');
+  const del = `[data-draft-id="${id}"] [data-draft-delete]`;
+  await until(() => el.querySelector(del) !== null, 'the draft row');
+  act(() => (el.querySelector(del) as HTMLButtonElement).click());
+  await until(async () => (await own()) === undefined, 'deleted');
+  await until(() => document.querySelector('[data-toast-undo]') !== null, 'Undo');
+  act(() => (document.querySelector('[data-toast-undo]') as HTMLButtonElement).click());
+  await until(async () => (await own()) !== undefined, 'the draft back');
+  expect(await own()).toMatchObject(named);
+  await loopback(`/api/inbox/drafts/${id}/delete`, 'POST', '{}');
+});
+
 test.skipIf(!hasDom)('a live session: a draft saved with nobody in To reopens with To empty; picked, Send starts the thread addressed to it, and the draft it came from goes', async () => {
   await poll('ses_live_dom', 'claude-code', projects[0]!);
   const el = await renderApp('#drafts');

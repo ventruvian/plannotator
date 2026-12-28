@@ -225,10 +225,13 @@ export function useSwarmPicks(input: {
   };
   const tags = tagsFor(input.threadMachine, firstSession);
   /** What Send adds to the new thread. */
-  const send: Pick<StartThreadInput, 'tags'> = tags.length > 0 ? { tags } : {};
-  /** Whom it adds and how, as one string: another one is another message. As it was while a read misses To's agent. */
+  const send: Pick<StartThreadInput, 'tags' | 'recipient_tag'> = {
+    ...(tags.length > 0 ? { tags } : {}),
+    ...(anchor && input.first && tagged.has(input.first.session) ? { recipient_tag: asInWords({ host: input.first.target.host, session: input.first.session, label: '' }, tagged) } : {}),
+  };
+  /** Whom it adds and how, as one string in any order: another one is another message. As it was while a read misses To's agent. */
   const who = useRef('');
-  if (anchor) who.current = JSON.stringify(tags.map((tag) => [tag.session, tag.mode]));
+  if (anchor) who.current = tags.map((tag) => `${tag.session} ${tag.mode ?? ''}`).sort().join('\n');
   const chosen = new Set([...others, ...(instead ? [instead] : [])]);
   /** The reply box's line, for the agents named that are not in To by hand. */
   const note: NonNullable<FieldTags['note']> = ({ id, tagged: options, focusField }) =>

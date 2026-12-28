@@ -21,6 +21,22 @@ export function useNamesInWords(): { names: NamesInWords; ids: readonly string[]
 /** As a draft keeps them (`InboxUnsentWords.tags`). */
 export const draftTagsOf = (names: NamesInWords): InboxReplyDraftTag[] => [...names].map(([session, label]) => ({ session, label }));
 
+/**
+ * Of a draft's `tags`, those that have a place of their own in `words` beside the agents `names` has there. One
+ * `@label` names one agent: the longest name that starts there, and of two that read alike one `names` has.
+ */
+export function placedTags(words: string, tags: readonly InboxReplyDraftTag[], names: NamesInWords): InboxReplyDraftTag[] {
+  const taken = new Set<number>();
+  const placed = [...draftTagsOf(names), ...tags]
+    .sort((a, b) => b.label.length - a.label.length)
+    .filter(({ label }) => {
+      let at = words.indexOf(`@${label}`);
+      while (taken.has(at)) at = words.indexOf(`@${label}`, at + 1);
+      return at !== -1 && !!taken.add(at);
+    });
+  return tags.filter((tag) => placed.includes(tag));
+}
+
 /** A kept draft's tags as the field takes them back. The same object while the draft names the same ones. */
 export function useDraftTagsBack(tags: readonly InboxReplyDraftTag[] | undefined): Required<Pick<FieldTags, 'restore' | 'restoreLabels'>> | undefined {
   const key = JSON.stringify(tags?.map(({ session, label }) => [session, label]) ?? []);
