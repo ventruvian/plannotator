@@ -46,7 +46,7 @@ import {
   openInboxAttachmentVersion,
   readInboxAttachmentText,
 } from "@plannotator/shared/inbox/attachments";
-import { INBOX_MESSAGE_IMAGE_CSP, readInboxMessageImageAsync, readInboxPictureAsync } from "@plannotator/shared/inbox/message-images";
+import { INBOX_MESSAGE_IMAGE_CSP, inboxMessageImageRefsInOrder, readInboxMessageImageAsync, readInboxPictureAsync } from "@plannotator/shared/inbox/message-images";
 import { askFolders, folderHeld } from "@plannotator/shared/inbox/folder-asks";
 import { inboxVideoStill } from "./inbox-video-still";
 import { inboxImageScales, inboxImageWidth, pictureCacheControl, scaledEtag, scaleInboxImage } from "./inbox-image-scale";
@@ -69,9 +69,19 @@ import { createHtmlAssetRegistry } from "./html-assets";
 import { listingHash, withApprovalStates } from "./inbox-attachment-approval";
 import { MAX_REVIEW_IMAGE_PREVIEW_BYTES, MAX_REVIEW_IMAGE_PREVIEW_PIXELS } from "@plannotator/shared/diff-paths";
 
-/** The text the image reader checks a picture against: Markdown as it is, AsciiDoc as the Markdown its window draws (without its listings). */
-const shownAsMarkdown = (text: string, asciidoc: boolean): string =>
-  asciidoc ? parseAsciidocToBlocks(text).filter((block) => block.type !== "code").map((block) => block.content).join("\n\n") : text;
+/**
+ * The text the image reader checks a picture against: Markdown as it is, and for AsciiDoc the `![](…)` of each block
+ * its window draws. One block at a time, without what only Markdown reads: a title's `~~~~` underline (a fence there)
+ * and `<img>` (text in an AsciiDoc file).
+ */
+function shownAsMarkdown(text: string, asciidoc: boolean): string {
+  if (!asciidoc) return text;
+  return parseAsciidocToBlocks(text)
+    .filter((block) => block.type !== "code")
+    .flatMap((block) => inboxMessageImageRefsInOrder(block.content.replace(/<img\b|~{3,}/gi, " ")))
+    .map((src) => `![](${src})`)
+    .join("\n");
+}
 
 /** An AsciiDoc file: its window draws it as a document, with a Markdown file's pictures and links. */
 const isAsciidoc = (attachment: Pick<InboxAttachment, "kind" | "name">): boolean => attachment.kind === "text" && documentRenderKindForPath(attachment.name) === "asciidoc";

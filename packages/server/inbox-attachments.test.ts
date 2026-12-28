@@ -197,8 +197,8 @@ function png(): Uint8Array {
 test("an attached AsciiDoc file shows its pictures and opens the Markdown file it links to; a picture it does not show is refused", async () => {
   const { project, dataDir } = world();
   mkdirSync(join(project, "docs", "shots"), { recursive: true });
-  for (const name of ["block.png", "inline.png", "listed.png", "unshown.png"]) writeFileSync(join(project, "docs", "shots", name), png());
-  writeFileSync(join(project, "docs", "guide.adoc"), "= Guide\n:dir: shots\n\nimage::shots/block.png[Before, 400]\n\nSee image:{dir}/inline.png[] here.\n\n----\nimage::shots/listed.png[]\n----\n");
+  for (const name of ["block.png", "inline.png", "listed.png", "tag.png", "unshown.png"]) writeFileSync(join(project, "docs", "shots", name), png());
+  writeFileSync(join(project, "docs", "guide.adoc"), "= Guide\n:dir: shots\n\nSetup\n~~~~~\n\nimage::shots/block.png[Before, 400]\n\nSee image:{dir}/inline.png[] here.\n\n----\nimage::shots/listed.png[]\n----\n\nThe tag <img src=\"shots/tag.png\"> is text.\n");
   const server = await start(dataDir);
   const client = await agent(server);
   const sent = await send(client, { project_path: project, body: "The guide.", attachments: ["docs/guide.adoc"] });
@@ -208,8 +208,9 @@ test("an attached AsciiDoc file shows its pictures and opens the Markdown file i
   expect((await image("shots/inline.png")).status).toBe(200);
   writeFileSync(join(project, "docs", "notes.md"), "# Notes\n");
   expect((await fetch(`http://127.0.0.1:${server.port}/api/inbox/attachments/${sent.attachments[0].id}/linked-page?path=notes.md`)).status).toBe(200);
-  // Written in a listing, a picture is text there.
+  // Text there: a picture written in a listing, and an HTML tag.
   expect((await image("shots/listed.png")).status).toBe(403);
+  expect((await image("shots/tag.png")).status).toBe(403);
   expect((await image("shots/unshown.png")).status).toBe(403);
 });
 
