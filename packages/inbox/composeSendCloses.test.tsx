@@ -22,6 +22,7 @@ import { SERVER_SCRIPT } from '../../tests/helpers/inbox-dom-server-script';
 
 const hasDom = typeof document !== 'undefined';
 const { InboxApp } = (hasDom ? await import('./App') : {}) as typeof import('./App');
+const { COMPOSE_BOARD_CHOICE_KEY } = (hasDom ? await import('./compose/model') : {}) as typeof import('./compose/model');
 const { laterArm, laterArmedAt, laterDisarm } = (hasDom ? await import('./data/later') : {}) as typeof import('./data/later');
 
 type Answer = { status: number; body: Record<string, unknown> };
@@ -145,6 +146,8 @@ afterEach(async () => {
   globalThis.fetch = savedFetch;
   (globalThis as Record<string, unknown>).EventSource = savedEventSource;
   laterDisarm('compose');
+  // The Board choice is remembered in the browser: left on, a later test's Send takes it or not as the settings happen to load.
+  localStorage.removeItem(COMPOSE_BOARD_CHOICE_KEY);
   const { serverSession, drafts: left } = await read<{ serverSession: string; drafts: { id: string }[] }>('/api/inbox/drafts');
   for (const draft of left) await loopback(`/api/inbox/drafts/${draft.id}/delete`, 'POST', JSON.stringify({ serverSession }));
 });
