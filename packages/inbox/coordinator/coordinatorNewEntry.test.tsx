@@ -401,6 +401,29 @@ test.skipIf(!hasDom)('a person who went elsewhere while the make was out is not 
   expect(readRoute().thread ?? null).toBeNull();
 });
 
+// The dialog closes with its Send (compose/composeAway.ts), so the person can be anywhere by the time it is made.
+test.skipIf(!hasDom)('made after the dialog closed: its chat opens where the person still is, never over another place or another New message', async () => {
+  setCoordinatorsForTest(true, []);
+  const from = readRoute();
+  const made = () => composeRequestOf(NEW_COORDINATOR_PREFILL, 'claude-code').onSent!({ threadId: 'thr_1', session: '', host: 'claude-code', projectName: 'harbor', draftId: null, coordinator: true, madeCoordinator: coordinator(9, 'thr_1'), from });
+  const settled = () => act(() => new Promise((r) => setTimeout(r, 30)));
+  window.location.hash = '#settings';
+  made();
+  await settled();
+  expect(readRoute().page).toBe('settings');
+  window.location.hash = '';
+  const next = document.createElement('dialog');
+  next.setAttribute('data-compose', '');
+  document.body.appendChild(next);
+  made();
+  await settled();
+  expect(readRoute().thread ?? null).toBeNull();
+  next.remove();
+  made();
+  await settled();
+  expect(readRoute().thread).toBe('thr_1');
+});
+
 test.skipIf(!hasDom)("made: focus goes to the chat that opened, not left on the page (the sidebar's New coordinator is gone)", async () => {
   setCoordinatorsForTest(true, []);
   let answer: (r: Response) => void = () => {};
