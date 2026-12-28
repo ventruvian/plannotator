@@ -4,7 +4,7 @@
  * the agent out of To again. Offered while Swarm is on in Settings, as Add an agent is: the server refuses several
  * agents else. A pick never turns the Swarm badge on.
  */
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { InboxReplyDraftTag } from '@plannotator/core/inbox-types';
 import { standingReplyDraftTags } from '@plannotator/core/inbox-reply-draft';
 import type { FieldTags } from '@plannotator/ui/components/inbox-thread/reply';
@@ -77,6 +77,8 @@ export function useComposeTags(input: {
   toOpen: boolean;
   /** Null: nobody. */
   pickTo: (target: ComposeTarget | null) => void;
+  /** The agents beside it in To now (swarm/useSwarmPicks.tsx `picks`). */
+  beside: () => readonly ComposeTarget[];
 }) {
   const { on, machines, selfId } = input;
   const names = useAgentNames();
@@ -87,19 +89,30 @@ export function useComposeTags(input: {
   const labels = useRef(new Map<string, string>());
   // The agent an `@` pick put in an empty To: it leaves To with its name.
   const filled = useRef<string | null>(null);
+  // Another one chosen in To by hand: no name put it there.
+  useEffect(() => {
+    if (filled.current !== input.to) filled.current = null;
+  }, [input.to]);
+  const [drawn, setDrawn] = useState(0);
   const restore = useMemo(() => kept.map((tag) => tag.session), [kept]);
   const live = useRef({ ...input, ids, options, restore });
   live.current = { ...input, ids, options, restore };
   const onChange = useCallback((next: readonly string[]) => {
-    const { ids: had, to, toOpen, pickTo, machines: now, options: offered, restore: back } = live.current;
+    const { ids: had, to, toOpen, pickTo, beside, machines: now, options: offered, restore: back } = live.current;
     for (const id of next) if (!had.includes(id)) labels.current.set(id, offered.find((o) => o.id === id)?.label ?? '');
     setIds(next);
     const ours = to !== null && to === filled.current;
     if (ours ? next.includes(to) : !toOpen) return;
+    // To's own left with its name: the next one in To takes its place, not one whose name went too.
+    if (ours) {
+      const found = beside().find((t) => next.includes(t.session) || !had.includes(t.session)) ?? null;
+      filled.current = found && next.includes(found.session) ? found.session : null;
+      return pickTo(found);
+    }
     // Into an empty To only an agent picked now: a reopened draft whose agent ended leaves To for the person to fill.
-    const found = next.filter((id) => ours || (!had.includes(id) && !back.includes(id))).flatMap((id) => findToSession(now, id) ?? [])[0];
-    filled.current = found?.target.session ?? null;
-    if (found || ours) pickTo(found?.target ?? null);
+    const found = next.filter((id) => !had.includes(id) && !back.includes(id)).flatMap((id) => findToSession(now, id) ?? [])[0]?.target;
+    filled.current = found?.session ?? null;
+    if (found) pickTo(found);
   }, []);
   const field = useMemo<FieldTags | undefined>(() => (on ? { options, onChange, note: NO_NOTE, ...(restore.length ? { restore } : {}) } : undefined), [on, options, onChange, restore]);
   /** The tags a draft of `body` keeps: those standing in the words, less the agents `leftOut` of To. */
@@ -108,10 +121,11 @@ export function useComposeTags(input: {
     standingReplyDraftTags(body, [...ids.map((id) => ({ session: id, label: labels.current.get(id) ?? '' })), ...kept].filter((tag) => !leftOut.has(tag.session)));
   /** Another window's draft taken over: its agents, in a field drawn anew (`key`). */
   const adopt = (tags: readonly InboxReplyDraftTag[] | undefined) => {
+    setDrawn((n) => n + 1);
     setIds(NO_IDS);
     setKept(tags ?? NO_TAGS);
   };
-  return { field, key: restore.join(), ids: on ? ids : NO_IDS, labels: labels.current as ReadonlyMap<string, string>, save, adopt };
+  return { field, key: drawn, ids: on ? ids : NO_IDS, labels: labels.current as ReadonlyMap<string, string>, save, adopt };
 }
 
 const NO_IDS: readonly string[] = [];

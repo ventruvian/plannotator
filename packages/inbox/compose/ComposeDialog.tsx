@@ -1244,9 +1244,9 @@ export function ComposeDialog(props: ComposeDialogProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [otherMachines, there.machines, there.reads, linkedSessions, selfView?.name, home, groups, toStart?.launch, model?.launch, lastSent]);
   const toOpensOn = targetOn ?? start?.machine ?? HERE;
-  const swarmOn = useSwarmSwitch();
+  const swarmOn = useSwarmSwitch(), beside = useRef<ComposeTarget[]>([]);
   // `@` in the words: until the running agents are read, it is plain text.
-  const tags = useComposeTags({ on: swarmOn && !transport && !box && !co.on && !viaAssistant && !!model, kept: request.draft?.tags, machines: toMachines, selfId: selfView?.id ?? null, to: target?.session ?? null, toOpen: !target && !start && !(chosen && there.machines.some((m) => !m.self && m.state === 'online' && !there.reads.has(m.id))), pickTo: (to) => (to ? pickSession(to) : setChosen(null)) });
+  const tags = useComposeTags({ on: swarmOn && !transport && !box && !co.on && !viaAssistant && !!model, kept: request.draft?.tags, machines: toMachines, selfId: selfView?.id ?? null, to: target?.session ?? null, toOpen: !target && !start && !(chosen && there.machines.some((m) => !m.self && m.state === 'online' && !there.reads.has(m.id))), pickTo: (to) => (to ? pickSession(to) : setChosen(null)), beside: () => beside.current });
   const swarm = useSwarmPicks({
     nameOf,
     on: swarmOn && !transport && !box, held: co.on, // Coordinator ticked: no Swarm here; its picks come back unticked.
@@ -1266,7 +1266,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   });
 
   const kept = tags.save(body, swarm.leftOut);
-  picks.current = { mentions: [...mentions.standing], tags: kept };
+  picks.current = { mentions: [...mentions.standing], tags: kept }; beside.current = swarm.picks.map((p) => p.target);
   useEffect(() => setTagged(tagsKey(kept)), [tagsKey(kept)]);
 
   const reviewRows = box && (

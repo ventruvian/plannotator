@@ -250,6 +250,9 @@ test.skipIf(!hasDom)('a new thread is never named after a thread or an agent its
   expect(sent[0]).toMatchObject({ thread_name: 'Billing', thread_name_auto: true });
   expect(suggestThreadName(topicWords('@Claude Code and @Claude look at the paste bug', [], [{ session: 'a', label: 'Claude' }, { session: 'b', label: 'Claude Code' }]))).toBe('Paste bug');
   expect(suggestThreadName(topicWords('Continue Rate limit', [{ ...MENTION, at: 9 }]))).toBe('Continue');
+  // A name's `'s` goes with it.
+  expect(suggestThreadName(topicWords("Fix @Codex's broken paste handler", [], [{ session: 'a', label: 'Codex' }]))).toBe('Broken paste handler');
+  expect(topicWords("Fix Rate limit’s retry loop", [{ ...MENTION, at: 4 }])).toBe('Fix , retry loop');
 });
 
 test.skipIf(!hasDom)('opened from the row menu and closed again, nothing is kept until something is written', async () => {

@@ -104,6 +104,12 @@ export function useSwarmPicks(input: {
   }, [firstSession, keeps]);
 
   const tagged = input.tagged ?? NO_IDS;
+  // Another agent chosen in To in this one's place: out, though its name stands. Chosen again, it is in.
+  const [was, setWas] = useState(firstSession);
+  if (firstSession !== was && (firstSession || input.starting)) {
+    setWas(firstSession);
+    if ((was && tagged.includes(was)) || (firstSession && leftOut.has(firstSession))) setLeftOut((had) => new Set([...had, ...(was && tagged.includes(was) ? [was] : [])].filter((id) => id !== firstSession)));
+  }
   // The name gone, a new `@` pick of that agent adds it again.
   useEffect(() => {
     if (!anchor) return; // Coordinator ticked, say: the names stand and come back.

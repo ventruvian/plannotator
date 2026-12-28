@@ -110,6 +110,13 @@ async function tag(lead: string, query: string, session: string) {
   });
 }
 
+/** One of To's buttons pressed, then that agent in its list. */
+async function choose(button: string, session: string) {
+  click(inDialog(button));
+  await until(() => document.querySelector(`[data-compose-session="${session}"]`) !== null, `${session} in To's list`);
+  click(document.querySelector(`[data-compose-session="${session}"]`));
+}
+
 async function open(request: { session?: string; draft?: DraftView } = {}) {
   host = document.createElement('div');
   host.className = 'pn-inbox';
@@ -245,16 +252,60 @@ test.skipIf(!hasDom)("the name the person gave an agent stays in the Inbox: @ wr
   }
 });
 
-test.skipIf(!hasDom)("Use the other takes that draft's agents", async () => {
+test.skipIf(!hasDom).each([
+  ['none here', 'Ask about the refunds', undefined],
+  ['the same one here', 'Ask @Codex about refunds', [{ session: 'ses_codex', label: 'Codex' }]],
+])("Use the other takes that draft's agents: %s", async (_, mine, tags) => {
   adoptSwarmOn(true);
-  await open({ draft: draftOf('Ask about the refunds') });
+  await open({ draft: draftOf(mine, { tags }) });
+  await until(() => inTo().includes('Codex') === !!tags, "this draft's agents");
   conflict = draftOf('Ask @Codex about the refunds', { tags: [{ session: 'ses_codex', label: 'Codex' }], updated_at: '2026-12-28T02:30:00.000Z' });
-  await type('Ask about the refunds today');
+  await type(`${mine} today`);
   await act(async () => void document.querySelector('dialog[data-compose]')!.dispatchEvent(new Event('cancel', { cancelable: true })));
   await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Use the other'), 'the conflict');
   conflict = null;
   click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Use the other')!);
-  await until(() => inTo().includes('Codex'), 'Codex in To');
+  await until(() => words().value === 'Ask @Codex about the refunds' && inTo().includes('Codex'), 'Codex in To');
+  await until(() => chips().length === 1, 'its name a chip');
+});
+
+test.skipIf(!hasDom)("To's list wins over the names in the words", async () => {
+  adoptSwarmOn(true);
+  await open();
+  await tag('', 'pi', 'ses_pi');
+  await until(() => inTo().includes('Pi'), 'Pi in To');
+  // Another agent chosen in Pi's place: Pi is out, though its name stands.
+  await choose('[data-compose-to]', 'ses_claude');
+  await until(() => inTo().includes('Claude Code'), 'Claude Code in To');
+  expect(inTo()).not.toContain('Pi');
+  expect(chips()).toEqual([]);
+  // Pi chosen by hand stays, whatever the words name next.
+  await choose('[data-compose-to]', 'ses_pi');
+  await until(() => inTo().includes('Pi'), 'Pi in To by hand');
+  expect(chips()).toEqual(['@Pi']);
+  await tag('Ask ', 'co', 'ses_codex');
+  await until(() => inTo().includes('Codex'), 'Codex beside it');
+  const body = await send();
+  expect(body.to).toMatchObject({ session: 'ses_pi' });
+  expect(body.tags).toEqual([{ host: 'codex', session: 'ses_codex', label: 'Codex' }]);
+});
+
+test.skipIf(!hasDom)('the name that filled To gone, an agent added with + is To, never one taken out', async () => {
+  adoptSwarmOn(true);
+  await open();
+  await tag('', 'pi', 'ses_pi');
+  await until(() => inTo().includes('Pi'), 'Pi in To');
+  await tag('@Pi and ', 'co', 'ses_codex');
+  await until(() => inTo().includes('Codex'), 'Codex beside it');
+  await choose('[data-compose-to-several]', 'ses_codex');
+  await until(() => !inTo().includes('Codex'), 'Codex taken out');
+  await choose('[data-compose-add-agent]', 'ses_claude');
+  await until(() => inTo().includes('Claude Code'), 'Claude Code added');
+  await type('and @Codex look at the refunds');
+  await until(() => !inTo().includes('Pi'), 'Pi out of To');
+  const body = await send();
+  expect(body.to).toMatchObject({ session: 'ses_claude' });
+  expect(body).not.toHaveProperty('tags');
 });
 
 test.skipIf(!hasDom)('a mentioned title that holds /swarm turns nothing on, and the badge pressed off leaves the title whole', async () => {
