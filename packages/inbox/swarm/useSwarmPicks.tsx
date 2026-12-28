@@ -226,6 +226,9 @@ export function useSwarmPicks(input: {
   const tags = tagsFor(input.threadMachine, firstSession);
   /** What Send adds to the new thread. */
   const send: Pick<StartThreadInput, 'tags'> = tags.length > 0 ? { tags } : {};
+  /** Whom it adds and how, as one string: another one is another message. As it was while a read misses To's agent. */
+  const who = useRef('');
+  if (anchor) who.current = JSON.stringify(tags.map((tag) => [tag.session, tag.mode]));
   const chosen = new Set([...others, ...(instead ? [instead] : [])]);
   /** The reply box's line, for the agents named that are not in To by hand. */
   const note: NonNullable<FieldTags['note']> = ({ id, tagged: options, focusField }) =>
@@ -242,7 +245,7 @@ export function useSwarmPicks(input: {
         }}
       />
     ) : null;
-  const said = { send, tagsFor, note, replaced, locked, picks, beside: [...byHand, ...known].map((p) => p.target.session) };
+  const said = { send, who: who.current, tagsFor, note, replaced, locked, picks, beside: [...byHand, ...known].map((p) => p.target.session) };
   // Swarm off and nobody added: To is its own button and list.
   if (!anchor || (!input.swarm && picks.length === 0)) return { row: null, phoneTo: asIs, deskTo: asIs, picker: null, on: false, ...said };
 

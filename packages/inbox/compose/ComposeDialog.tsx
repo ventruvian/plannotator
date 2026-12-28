@@ -588,7 +588,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     return () => window.removeEventListener('resize', measure);
   }, [tipUp, phone]);
 
-  // The idempotency key of one Send: new whenever what would be sent changes.
+  // The idempotency key of one Send: new whenever what would be sent changes. A suggested thread name is the words' own, and settles after them: no change.
   const sendKey = useRef(newUuid());
   const uploadIds = files.uploaded.map((u) => u.upload_id);
   // The chip's suggestion, worked out a moment after typing stops; the same name again changes nothing on screen.
@@ -612,7 +612,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const [tagged, setTagged] = useState(() => tagsKey(request.draft?.tags));
   useEffect(() => {
     sendKey.current = newUuid();
-  }, [body, mentions.key, tagged, chosen, start?.agent, start?.project.id, start?.machine, threadName, nameState.edited ? '' : suggested, uploadIds.join(','), boardChip && boardRequest, reviewKind, reviewChanges, boxPull?.id]);
+  }, [body, mentions.key, tagged, chosen, start?.agent, start?.project.id, start?.machine, threadName, uploadIds.join(','), boardChip && boardRequest, reviewKind, reviewChanges, boxPull?.id]);
   const imeHold = useImeCancelHold();
 
   // Nothing written: no words, no files, no typed thread name. An empty compose is never kept as a draft.
@@ -1254,7 +1254,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   picks.current = { mentions: [...mentions.standing], tags: kept }; beside.current = swarm.beside;
   useEffect(() => setTagged(tagsKey(kept)), [tagsKey(kept)]);
   // Other agents, or the same ones asked instead of added, are another message: its own key. Not one more thing known of them.
-  useEffect(() => void (sendKey.current = newUuid()), [JSON.stringify(swarm.send.tags?.map((tag) => [tag.session, tag.mode]))]);
+  useEffect(() => void (sendKey.current = newUuid()), [swarm.who]);
 
   const reviewRows = box && (
     <ReviewRows

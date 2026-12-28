@@ -679,6 +679,22 @@ test.skipIf(!hasDom)('a failed Send tried again once the computer of an agent it
   expect(again.idempotency_key).toBe(first.idempotency_key as string);
 });
 
+test.skipIf(!hasDom)("a Send whose answer was lost, pressed again after To's agent was missing for one read, keeps its key: never a second thread", async () => {
+  await open({ session: 'ses_claude' });
+  await tag('Look at this, ', 'cod', 'ses_codex');
+  refuseSend = true;
+  const first = await send();
+  await until(() => inDialog('[data-compose-error]') !== null, 'the error');
+  running = running.filter((s) => s.session !== 'ses_claude');
+  await readAgain();
+  await until(() => inTo().includes('ended'), 'To without its agent');
+  running = [live('ses_claude', 'claude-code'), ...running];
+  await readAgain();
+  await until(() => !inTo().includes('ended'), 'To back');
+  posts = [];
+  expect(await send()).toEqual(first);
+});
+
 test.skipIf(!hasDom)('a Send refused by name, pressed again: its own key, since the outbox answers the refused one with the refusal for good', async () => {
   link();
   await open({ draft: draftOf('Ask @Codex about the refunds', { to: null, tags: [{ session: 'ses_codex', label: 'Codex' }] }) });
