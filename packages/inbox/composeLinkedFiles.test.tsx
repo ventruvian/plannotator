@@ -7,7 +7,8 @@
  * can't go" stop); a refusal from there shows its words and keeps the message and its files; a Send held while that
  * computer sleeps, then cancelled, puts the files back in Drafts with the words; "Send to that thread" into a thread
  * there, after the Send was refused for its name, goes under its own key with the files. A thread mentioned in the
- * words goes the same ways: its reference is for the agent on that computer, not for one here.
+ * words goes the same ways: its reference is for the agent on that computer, not for one here. So do the agents the
+ * words name with `@`.
  *
  * DOM-gated: runs under DOM_TESTS=1 (happy-dom), from tests/dom-test-list.txt. Fetch is mocked: no server.
  */
@@ -18,6 +19,7 @@ import type { InboxComposeLaunch, InboxComposeProject, InboxMessageWire, InboxTh
 import type { DraftView, MachineView } from './api';
 import type { ComposeHeld, ComposeJoined, ComposeSent } from './compose/ComposeDialog';
 import type { InboxToastModel } from './components/Toast';
+import type { TagToSend } from './tags';
 import { INBOX_THREAD_MENTION_WORDS as W } from '@plannotator/core/inbox-thread-mention';
 
 const hasDom = typeof document !== 'undefined';
@@ -68,6 +70,9 @@ let savedFetch: typeof fetch;
 let requests: { method: string; path: string; body: Record<string, any> | null }[] = [];
 let sendAnswer: () => Response;
 let replyAnswer: () => Response;
+/** The agents running on Laptop, and here. */
+let there: InboxComposeProject[] = ATLAS_LIVE;
+let here: InboxComposeProject[] = [];
 let sent: ComposeSent[] = [];
 let held: ComposeHeld[] = [];
 let joined: ComposeJoined[] = [];
@@ -79,6 +84,7 @@ beforeEach(() => {
   resetMachineLaunchesForTests();
   setSelfMachine(SELF);
   requests = [];
+  [there, here] = [ATLAS_LIVE, []];
   sent = [];
   held = [];
   joined = [];
@@ -99,8 +105,8 @@ beforeEach(() => {
     }
     if (path.startsWith(`/api/inbox/m/${ATLAS}/threads/${ROOT_ID}`)) return Response.json({ serverSession: 't', cursor: 2, thread: holderThread() });
     if (path.startsWith('/api/inbox/machines')) return Response.json({ self: SELF, machines: [SELF_VIEW, view(ATLAS, 'Laptop')] });
-    if (path.startsWith(`/api/inbox/m/${ATLAS}/sessions`)) return Response.json({ serverSession: 't', home: '/Users/laptop', projects: ATLAS_LIVE, launch: ATLAS_LAUNCH });
-    if (path.startsWith('/api/inbox/sessions')) return Response.json({ serverSession: 's', home: '/Users/me', projects: [], launch: HERE_LAUNCH });
+    if (path.startsWith(`/api/inbox/m/${ATLAS}/sessions`)) return Response.json({ serverSession: 't', home: '/Users/laptop', projects: there, launch: ATLAS_LAUNCH });
+    if (path.startsWith('/api/inbox/sessions')) return Response.json({ serverSession: 's', home: '/Users/me', projects: here, launch: HERE_LAUNCH });
     if (path.startsWith('/api/inbox/skills')) return Response.json({ skills: [] });
     return Response.json({});
   }) as typeof fetch;
@@ -163,11 +169,11 @@ const heldThere = () =>
   });
 
 /** To: on Laptop, its running agent, or (`start`) a new Claude Code session there. */
-async function pickOnLaptop(start = false) {
+async function pickOnLaptop(start = false, session = 'ses_certs') {
   click(inDialog('button[data-compose-to]'));
   await until(() => inDialog(`[data-compose-switch="${ATLAS}"]`) !== null, 'the switch');
   click(inDialog(`[data-compose-switch="${ATLAS}"]`));
-  click(inDialog(start ? '[data-compose-start="claude-code"]' : '[data-compose-session="ses_certs"]'));
+  click(inDialog(start ? '[data-compose-start="claude-code"]' : `[data-compose-session="${session}"]`));
 }
 
 test.skipIf(!hasDom)("a restored draft's picture, To then set to the other computer's running agent: the tile stays and the Send carries it, with no error", async () => {
@@ -273,6 +279,21 @@ test.skipIf(!hasDom)('held while the other computer sleeps, then cancelled: the 
   expect(saved()!.body).toMatchObject({ body: MENTIONING.body, mentions: MENTIONS });
 });
 
+test.skipIf(!hasDom)('held while the other computer sleeps, then cancelled: the draft names its agents again', async () => {
+  sendAnswer = heldThere;
+  const tags = [{ session: 'ses_gone', label: 'Porter' }];
+  await openDraft({ ...DRAFT, body: 'Ask @Porter', tags } as DraftView);
+  await pickOnLaptop();
+  click(inDialog('[data-compose-send]'));
+  await until(() => held.length === 1, 'the held answer');
+  const { toast } = heldLaunchToast(held[0]!, () => {}, () => {});
+  const before = requests.length;
+  await act(async () => toast.action!.onPress());
+  const saved = () => requests.slice(before).find((r) => r.method === 'POST' && /^\/api\/inbox\/drafts\/drf_/.test(r.path));
+  await until(() => saved() !== undefined, 'the save');
+  expect(saved()!.body).toMatchObject({ body: 'Ask @Porter', tags });
+});
+
 test.skipIf(!hasDom)('Send to that thread gives its agent the references too', async () => {
   rememberMachine([ROOT_ID, ANSWER_ID], ATLAS);
   sendAnswer = () => Response.json({ code: 'thread_name_taken', error: 'Another open thread in this project is already named "Export".', field: 'thread_name', thread_id: ROOT_ID }, { status: 409 });
@@ -284,4 +305,27 @@ test.skipIf(!hasDom)('Send to that thread gives its agent the references too', a
   await until(() => joined.length === 1, 'the press');
   const reply = requests.find((r) => r.method === 'POST' && r.path === `/api/inbox/m/${ATLAS}/messages/${ANSWER_ID}/reply`);
   expect(reply!.body!.words).toContain(W.read(FAR_THREAD));
+});
+
+test.skipIf(!hasDom)("Send to that thread asks the agents the words name, To's own too, and not the thread's own again", async () => {
+  rememberMachine([ROOT_ID, ANSWER_ID], ATLAS);
+  setSelfMachine(SELF, [SELF_VIEW, view(ATLAS, 'Laptop', { marks: ['tag-across'] })]);
+  there = [{ ...ATLAS_LIVE[0]!, sessions: [live('ses_certs', 'Staging certs'), live('ses_deploy', 'Deploys')] }];
+  here = [{ project: { id: 'prj_qd', name: 'quill-docs', root: '/Users/me/quill-docs' }, sessions: [live('ses_quill', 'Quill')] }];
+  const named = [['ses_deploy', 'Deploys'], ['ses_certs', 'Staging certs'], ['ses_quill', 'Quill'], ['ses_gone', 'Porter']].map(([session, label]) => ({ session: session!, label: label! }));
+  sendAnswer = () => Response.json({ code: 'thread_name_taken', error: 'Another open thread in this project is already named "Export".', field: 'thread_name', thread_id: ROOT_ID }, { status: 409 });
+  await openDraft({ ...DRAFT, body: named.map(({ label }) => `@${label}`).join(' and '), tags: named, thread_name: 'Export' } as DraftView);
+  await pickOnLaptop(false, 'ses_deploy');
+  await until(() => inDialog('[data-tag-mode]')?.textContent?.includes('Quill') === true, 'the line');
+  click(inDialog('[data-compose-send]'));
+  await until(() => inDialog('[data-compose-thread-name-join]') !== null, 'the offer');
+  click(inDialog('[data-compose-thread-name-join]'));
+  await until(() => joined.length === 1, 'the press');
+  const reply = requests.find((r) => r.method === 'POST' && r.path === `/api/inbox/m/${ATLAS}/messages/${ANSWER_ID}/reply`);
+  const tags = (reply!.body!.tags ?? []) as TagToSend[];
+  expect(tags.sort((a, b) => a.session.localeCompare(b.session))).toEqual([
+    { host: 'claude-code', session: 'ses_deploy', label: 'Deploys' },
+    { session: 'ses_gone', label: 'Porter' },
+    { host: 'claude-code', session: 'ses_quill', label: 'Quill', machine: SELF },
+  ]);
 });

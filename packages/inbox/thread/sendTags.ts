@@ -21,9 +21,9 @@ interface PickedInWords {
   seen: ReadonlyMap<string, TagOption>;
 }
 
-/** Every agent the `@` list held while the pane is open, as last seen: one picked keeps its name when it leaves the list. */
-export function useSeenTags(options: readonly TagOption[]): ReadonlyMap<string, TagOption> {
-  const seen = useRef(new Map<string, TagOption>());
+/** Every agent the list held while its box is open, as last seen: one picked keeps its name when it leaves the list. */
+export function useSeenTags<T extends { id: string }>(options: readonly T[]): ReadonlyMap<string, T> {
+  const seen = useRef(new Map<string, T>());
   for (const option of options) seen.current.set(option.id, option);
   return seen.current;
 }

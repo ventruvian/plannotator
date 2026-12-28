@@ -833,9 +833,11 @@ export function ComposeDialog(props: ComposeDialogProps) {
           files: uploadIds,
           words: { body, ...(mentions.standing.length ? { mentions: [...mentions.standing] } : {}), tags: tags.save(body, swarm.plain), ...(threadName ? { thread_name: threadName } : {}), ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}) },
         }));
-      } else if (cause instanceof InboxApiError && (cause.code === 'session_not_live' || cause.code === 'folder_missing' || cause.code === 'agent_unavailable')) {
+      } else if (cause instanceof InboxApiError && ['session_not_live', 'tag_needs_update', 'folder_missing', 'agent_unavailable'].includes(cause.code)) {
         // Checked before anything is written: nothing was sent, and the words say which agent is gone, To's or one the
-        // words name. The re-read strikes the folder through, or drops the agent's row.
+        // words name. The re-read strikes the folder through, or drops the agent's row. The next press has its own key:
+        // under this one a linked computer's Send is answered with the refusal again (inbox-outbox.ts).
+        sendKey.current = newUuid();
         void load();
         setError(cause.message);
       } else if (cause instanceof InboxApiError && cause.code === 'trust_warning_changed') {
@@ -877,7 +879,8 @@ export function ComposeDialog(props: ComposeDialogProps) {
     setBusy('send');
     setError(null);
     try {
-      props.onJoined?.(await replyToHolder(holder, { sendKey: sendKey.current, words: said, sent: mentions.words(body.trim(), { machine: machineOf(holder.threadId) }), uploads: uploadIds, draftId: draft?.id ?? null }));
+      const machine = machineOf(holder.threadId);
+      props.onJoined?.(await replyToHolder(holder, { sendKey: sendKey.current, words: said, sent: mentions.words(body.trim(), { machine }), uploads: uploadIds, tags: swarm.tagsFor(machine, holder.author.session), draftId: draft?.id ?? null }));
     } catch (cause) {
       setError(cause instanceof InboxApiError ? cause.message : 'The message was not sent. Send again to retry.');
     } finally {
@@ -1210,7 +1213,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
 
   const toStart = startLaunch && canStart && startLaunch.projects.length > 0 ? { launch: startLaunch, current: start && !start.scratch ? { id: start.project.id, root: start.project.root } : current } : null;
   const pickStart = (picked: ComposeStart) => {
-    if (instead) swarm.leave(instead);
+    if (instead) swarm.settle(null);
     setToFilled(false);
     // To offers every machine's agents: one the caption's machine doesn't have starts on a machine that has it.
     const lacks = grouped && !blockOf((picked.project as MachineLaunchProject).machine ?? null)?.agents.some((a) => a.agent === picked.agent);
@@ -1224,7 +1227,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     textRef.current?.focus();
   };
   const pickSession = (picked: ComposeTarget) => {
-    if (instead && instead !== picked.session) swarm.leave(instead);
+    if (instead) swarm.settle(picked.session);
     setToFilled(false);
     setChosen(picked.session);
     setStartPick(null);
@@ -1249,7 +1252,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const toOpensOn = targetOn ?? start?.machine ?? HERE;
   const swarmOn = useSwarmSwitch(), beside = useRef<ComposeTarget[]>([]);
   // `@` in the words: until the running agents are read, it is plain text.
-  const tags = useComposeTags({ on: !transport && !box && !co.on && !viaAssistant && !!model, kept: request.draft?.tags, machines: toMachines, selfId: selfView?.id ?? null, to: instead ? ownChosen : (target?.session ?? null), toOpen: !target && !start && !(chosen && there.machines.some((m) => !m.self && m.state === 'online' && !there.reads.has(m.id))), pickTo: (to) => (to ? pickSession(to) : setChosen(null)), beside: () => beside.current, instead, endInstead: () => setInstead(null) });
+  const tags = useComposeTags({ on: !transport && !box && !co.on && !viaAssistant && !!model, kept: request.draft?.tags, words: body, machines: toMachines, selfId: selfView?.id ?? null, to: instead ? ownChosen : (target?.session ?? null), toOpen: !target && !start && !(chosen && there.machines.some((m) => !m.self && m.state === 'online' && !there.reads.has(m.id))), pickTo: (to) => (to ? pickSession(to) : setChosen(null)), beside: () => beside.current, instead, endInstead: () => setInstead(null) });
   const swarm = useSwarmPicks({
     nameOf,
     on: !transport && !box, swarm: swarmOn, held: co.on, // Coordinator ticked: no other agents here; the picks come back unticked.
@@ -1271,8 +1274,8 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const kept = tags.save(body, swarm.plain);
   picks.current = { mentions: [...mentions.standing], tags: kept }; beside.current = swarm.beside;
   useEffect(() => setTagged(tagsKey(kept)), [tagsKey(kept)]);
-  // Other agents, or the same ones asked instead of added, are another message: its own key.
-  useEffect(() => void (sendKey.current = newUuid()), [JSON.stringify(swarm.send)]);
+  // Other agents, or the same ones asked instead of added, are another message: its own key. Not one more thing known of them.
+  useEffect(() => void (sendKey.current = newUuid()), [JSON.stringify(swarm.send.tags?.map((tag) => [tag.session, tag.mode]))]);
 
   const reviewRows = box && (
     <ReviewRows

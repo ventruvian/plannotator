@@ -270,8 +270,8 @@ export interface ComposeSnapshot {
 /** Which threads the words mention and where, as one string: another set is something new to save and to send. */
 export const mentionsKey = (mentions: InboxDraft['mentions'] | readonly { thread_id: string; at: number }[]): string => (mentions ?? []).map((m) => `${m.thread_id}@${m.at}`).join(',');
 
-/** The agents a draft tags, as one string. */
-export const tagsKey = (tags: InboxDraft['tags']): string => (tags ?? []).map((tag) => tag.session).join(',');
+/** The agents a draft tags, as one string, in whatever order the field gave them. */
+export const tagsKey = (tags: InboxDraft['tags']): string => (tags ?? []).map((tag) => tag.session).sort().join(',');
 
 export function draftSnapshot(draft: Pick<InboxDraft, 'body' | 'to' | 'files' | 'thread_name' | 'board_request' | 'coordinator' | 'start_in' | 'start_place' | 'mentions' | 'tags'> | null): ComposeSnapshot {
   return {

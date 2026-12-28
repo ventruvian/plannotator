@@ -1,4 +1,5 @@
 import type { InboxCardGive, InboxDraft, InboxLaunchAgent, InboxLaunchTrust, InboxReviewChanges, InboxStartIn, InboxStartPlace } from '@plannotator/core/inbox-types';
+import type { TagToSend } from '../tags';
 import type { CoordinatorLinkedProject } from '../../shared/inbox/coordinator-types';
 
 /** What compose sends: a new thread to one live session. */
@@ -30,5 +31,5 @@ export interface StartThreadInput {
   /** Asked from Settings -> Decision data: the agent also receives how to answer it. */
   decision_ask?: true;
   /** Settings → Rows' ask box: the agent also receives how to change the rows. */
-  rows_ask?: true; /** New message's other agents (swarm/useSwarmPicks.tsx); while Swarm is off only those the words name, by `label`. */ tags?: { host: string | null; session: string; label?: string; machine?: string; mode?: 'add' }[];
+  rows_ask?: true; /** New message's other agents (swarm/useSwarmPicks.tsx); while Swarm is off only those the words name, by `label`. */ tags?: TagToSend[];
 }

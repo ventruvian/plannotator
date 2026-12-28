@@ -12,15 +12,17 @@ import type { TaggableModel } from '../api';
 import { useAgentNames } from '../agents/agentNames';
 import { INBOX_FIELD_PARTS, type InboxFieldParts } from '../components/composerFieldParts';
 import { whenTime } from '../format';
+import { hasMachineMark } from '../inboxUrl';
 import { tagOptions, type TagOption } from '../tags';
 import { draftTagsOf, NO_NAMES, useDraftTagsBack, useNamesInWords, type NamesInWords } from '../thread/namesInWords';
 import { namedTagOptions } from '../thread/useThreadSessions';
 import type { ComposeTarget } from './model';
 import { agentsPickable, findToSession, type ToMachine } from './toMachines';
 
-/** The agents running now that To can take, in To's order, as `@` offers them. */
+/** The agents running now that a tag reaches, in To's order, as `@` offers them. */
 export function composeTagOptions(machines: readonly ToMachine[], selfId: string | null): TagOption[] {
-  const ready = machines.filter(agentsPickable);
+  // As in a reply, none of a computer whose older Plannotator takes no tag from another one.
+  const ready = machines.filter((m) => agentsPickable(m) && hasMachineMark(m.machine, 'tag-across'));
   const sessions = ready.flatMap((m) =>
     m.groups.flatMap((group) =>
       group.sessions
@@ -75,6 +77,8 @@ export function useComposeTags(input: {
   on: boolean;
   /** The agents a reopened draft's words name. */
   kept: readonly InboxReplyDraftTag[] | undefined;
+  /** The words as the field has them. */
+  words: string;
   machines: readonly ToMachine[];
   selfId: string | null;
   /** The running agent the person has in To, under an `instead` too, and whether nobody is there, so a pick is To. */
@@ -82,15 +86,15 @@ export function useComposeTags(input: {
   toOpen: boolean;
   /** Null: nobody. */
   pickTo: (target: ComposeTarget | null) => void;
-  /** The other agents that get the message now, those in To first (swarm/useSwarmPicks.tsx `beside`). */
+  /** The other agents that get the message, those in To first, an `instead` left aside (swarm/useSwarmPicks.tsx `beside`). */
   beside: () => readonly ComposeTarget[];
   /** The agent "Send to X instead" has in To's place, and the end of it. */
   instead: string | null;
   endInstead: () => void;
 }) {
   const { on, machines, selfId } = input;
-  const names = useAgentNames();
-  const options = useMemo(() => (on ? namedTagOptions(composeTagOptions(machines, selfId), names) : []), [on, machines, selfId, names]);
+  const given = useAgentNames();
+  const options = useMemo(() => (on ? namedTagOptions(composeTagOptions(machines, selfId), given) : []), [on, machines, selfId, given]);
   const [kept, setKept] = useState(input.kept ?? NO_TAGS);
   const { names: named, ids, setNames: setNamed } = useNamesInWords();
   // The agent an `@` pick put in an empty To: it leaves To with its name.
@@ -127,18 +131,22 @@ export function useComposeTags(input: {
     if (found) pickTo(found);
   }, []);
   const field = useMemo<FieldTags | undefined>(() => (on ? { options, onChange, ...back } : undefined), [on, options, onChange, back]);
+  /** The draft's own the field never had: their agent ended, or its computer has not answered. After that the field says. */
+  const waiting = JSON.stringify(standingReplyDraftTags(input.words, kept.filter((tag) => !returned.has(tag.session))));
+  const names = useMemo<NamesInWords>(() => (waiting === '[]' ? named : new Map([...named, ...(JSON.parse(waiting) as InboxReplyDraftTag[]).map(({ session, label }) => [session, label] as const)])), [named, waiting]);
   /** The tags a draft of `body` keeps: those standing in the words, less the ones that get nothing (`plain`). */
   const save = (body: string, plain: ReadonlySet<string>): InboxReplyDraftTag[] =>
-    // A reopened draft's own stay while their names stand, though the agent is not running now.
-    standingReplyDraftTags(body, [...draftTagsOf(named), ...kept].filter((tag) => !plain.has(tag.session)));
+    standingReplyDraftTags(body, draftTagsOf(names).filter((tag) => !plain.has(tag.session)));
   /** Another window's draft taken over: its agents, in a field drawn anew (`key`). */
   const adopt = (tags: readonly InboxReplyDraftTag[] | undefined) => {
     setDrawn((n) => n + 1);
     setNamed(NO_NAMES);
     setKept(tags ?? NO_TAGS);
     returned.clear();
+    // To is that draft's own: no name put its agent there.
+    filled.current = null;
   };
-  return { field, key: drawn, names: on ? named : NO_NAMES, save, adopt };
+  return { field, key: drawn, names: on ? names : NO_NAMES, save, adopt };
 }
 
 const NO_TAGS: readonly InboxReplyDraftTag[] = [];

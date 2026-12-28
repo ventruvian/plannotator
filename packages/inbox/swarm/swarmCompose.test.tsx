@@ -449,29 +449,6 @@ test.skipIf(!hasDom)('Swarm on: two more agents join To with the first, each che
   ]);
 });
 
-test.skipIf(!hasDom)('an agent picked on another computer than the thread\'s is tagged with its computer; one on the thread\'s computer is not', async () => {
-  const { swarmPickTags } = await import('./useSwarmPicks');
-  const target = (session: string, host: string) => ({ ...live(session, host), root: PROJECT.root, project: { id: PROJECT.id, name: PROJECT.name, root: PROJECT.root } });
-  const machines = [
-    { key: 'here', machine: null },
-    { key: 'ibx_studio', machine: 'ibx_studio' },
-  ] as unknown as Parameters<typeof swarmPickTags>[1];
-  const picks = [
-    { target: target('ses_codex', 'codex'), machineKey: 'here' },
-    { target: target('ses_far', 'pi'), machineKey: 'ibx_studio' },
-  ];
-  // A thread made on this computer: the far agent carries its computer.
-  expect(swarmPickTags(picks, machines, null, 'ibx_self')).toEqual([
-    { host: 'codex', session: 'ses_codex' },
-    { host: 'pi', session: 'ses_far', machine: 'ibx_studio' },
-  ]);
-  // A thread made on the studio computer: this computer's agent is named by this computer's id, the studio's by none.
-  expect(swarmPickTags(picks, machines, 'ibx_studio', 'ibx_self')).toEqual([
-    { host: 'codex', session: 'ses_codex', machine: 'ibx_self' },
-    { host: 'pi', session: 'ses_far' },
-  ]);
-});
-
 test.skipIf(!hasDom)('Swarm on, Coordinator ticked: no Add an agent, no badge, no tags; unticked, they and the agents added before come back', async () => {
   adoptSwarmOn(true);
   await open({ coordinator: true });

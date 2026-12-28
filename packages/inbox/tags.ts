@@ -166,7 +166,7 @@ export function tagPeople(options: readonly TagOption[]): MentionPerson[] {
  * The sessions a set of mention ids tags, leaving out the owner (it gets the reply anyway), in the order given.
  * `modes`: the reply box line's choice for a session (absent: an Ask, sent without a mode as before).
  */
-export function tagsToSend(ids: readonly string[], options: readonly TagOption[], ownerSession: string | null, modes: ReadonlyMap<string, TagMode> = new Map()): TagToSend[] {
+export function tagsToSend(ids: readonly string[], options: readonly TagToOption[], ownerSession: string | null, modes: ReadonlyMap<string, TagMode> = new Map()): TagToSend[] {
   const out: TagToSend[] = [];
   for (const id of ids) {
     if (id === ownerSession || out.some((t) => t.session === id)) continue;
@@ -180,7 +180,10 @@ export function tagsToSend(ids: readonly string[], options: readonly TagOption[]
   return out;
 }
 
-/** One tag as the reply route takes it. */
+/** What a tag takes of its agent (a `TagOption`; New message's own, without a label for one its words do not name). */
+type TagToOption = Pick<TagOption, 'id' | 'host'> & { label?: string; machine?: string | null };
+
+/** One tag as the reply route, or New message's, takes it. */
 export interface TagToSend {
   host?: string | null;
   session: string;

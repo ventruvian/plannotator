@@ -12,13 +12,21 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { DraftView } from './api';
+import { COMPOSE_AUTOSAVE_MS } from './compose/composeAutosave';
 
 const hasDom = typeof document !== 'undefined';
 const { ComposeDialog } = (hasDom ? await import('./compose/ComposeDialog') : {}) as typeof import('./compose/ComposeDialog');
 const { setAgentNames } = (hasDom ? await import('./agents/agentNames') : {}) as typeof import('./agents/agentNames');
 const { adoptSwarmOn } = (hasDom ? await import('./swarm/swarmOn') : {}) as typeof import('./swarm/swarmOn');
+const { resetMachineRoutes, setSelfMachine } = (hasDom ? await import('./inboxUrl') : {}) as typeof import('./inboxUrl');
+const { resetMachineLaunchesForTests } = (hasDom ? await import('./compose/useMachineLaunches') : {}) as typeof import('./compose/useMachineLaunches');
 
 const PROJECT = { id: 'prj_1', name: 'ledger', root: '/work/ledger' };
+const LAUNCH = {
+  agents: [{ agent: 'claude-code', name: 'Claude Code' }],
+  projects: [{ ...PROJECT, exists: true }],
+  start_in: { default: 'inbox', places: [{ id: 'rex', agents: ['claude-code'], here: true }] },
+};
 const live = (session: string, host: string, label?: string) => ({ session, host, ...(label ? { label } : {}), started_at: '2026-11-24T14:00:00.000Z', last_seen_at: '2026-11-24T15:00:00.000Z', busy: false, idle_since: null, last_thread: null });
 
 let root: Root | null = null;
@@ -30,6 +38,11 @@ let running: ReturnType<typeof live>[] = [];
 let canStart = false;
 /** Answers to the next Send and draft save. */
 let refuseSend = false;
+/** A linked computer, and whether its agents have been read. */
+const LAPTOP = 'ibx_01ARZ3NDEKTSV4RRFFQ69G5FAW';
+let linked: { marks: string[]; answers: boolean } | null = null;
+/** The Laptop says an agent the words name is not running. */
+let goneThere = false;
 let conflict: DraftView | null = null;
 let posts: { path: string; body: Record<string, unknown> }[] = [];
 
@@ -37,6 +50,9 @@ beforeEach(() => {
   if (!hasDom) return;
   posts = [];
   canStart = false;
+  refuseSend = false;
+  linked = null;
+  goneThere = false;
   running = [live('ses_claude', 'claude-code'), live('ses_codex', 'codex'), live('ses_pi', 'pi')];
   savedFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -44,6 +60,8 @@ beforeEach(() => {
     if (init?.method === 'POST') {
       const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
       posts.push({ path, body });
+      if (path === `/api/inbox/m/${LAPTOP}/messages` && !linked!.marks.length) return Response.json({ code: 'validation_error', error: 'tags: not taken in a New message.', field: 'tags' }, { status: 422 });
+      if (path === `/api/inbox/m/${LAPTOP}/messages` && goneThere) return Response.json({ code: 'session_not_live', error: 'Porter is not running any more: nothing was sent.' }, { status: 409 });
       if (path === '/api/inbox/messages' && refuseSend) return Response.json({ error: 'server_error', message: 'No answer.' }, { status: 500 });
       if (path.includes('/drafts/') && conflict) return Response.json({ error: 'Changed in another window.', code: 'draft_conflict', draft: conflict }, { status: 409 });
       if (path === '/api/inbox/messages') return Response.json({ thread_id: 'msg_01M4XXVG0ZCPSD10B1KPG7DPMZ' });
@@ -52,9 +70,13 @@ beforeEach(() => {
       return Response.json({});
     }
     if (path.startsWith('/api/inbox/sessions')) {
-      return Response.json({ serverSession: 's', home: '/home/charlie', projects: [{ project: PROJECT, sessions: running }], ...(canStart ? { launch: { agents: [{ agent: 'claude-code', name: 'Claude Code' }], projects: [{ ...PROJECT, exists: true }] } } : {}) });
+      return Response.json({ serverSession: 's', home: '/home/charlie', projects: [{ project: PROJECT, sessions: running }], ...(canStart ? { launch: LAUNCH } : {}) });
     }
     if (path.endsWith('/api/inbox/drafts') && conflict) return Response.json({ serverSession: 's', drafts: [conflict], replies: [] });
+    if (path.startsWith('/api/inbox/machines')) return Response.json({ self: SELF, machines: machines() });
+    if (path.startsWith(`/api/inbox/m/${LAPTOP}/sessions`)) {
+      return linked?.answers ? Response.json({ serverSession: 't', home: '/home/laptop', projects: [{ project: PROJECT, sessions: [live('ses_far', 'opencode', 'Porter')] }] }) : Response.json({ error: 'No answer.' }, { status: 503 });
+    }
     if (path.startsWith('/api/inbox/skills')) return Response.json({ skills: [] });
     return Response.json({});
   }) as typeof fetch;
@@ -68,7 +90,25 @@ afterEach(() => {
   host = null;
   globalThis.fetch = savedFetch;
   adoptSwarmOn(false);
+  resetMachineRoutes();
+  resetMachineLaunchesForTests();
 });
+
+const SELF = 'ibx_01ARZ3NDEKTSV4RRFFQ69G5FAV';
+const machines = () =>
+  linked
+    ? [
+        { id: SELF, name: 'Studio', self: true, state: 'online', since: '2026-12-28T01:00:00.000Z', launch: null, marks: [] },
+        { id: LAPTOP, name: 'Laptop', self: false, state: 'online', since: '2026-12-28T01:00:00.000Z', launch: false, marks: linked.marks },
+      ]
+    : [];
+/** The list names the linked computer, as it does before New message opens. */
+const link = (over: Partial<NonNullable<typeof linked>> = {}) => {
+  linked = { marks: ['tag-across'], answers: true, ...over };
+  setSelfMachine(SELF, machines());
+};
+/** The window reads the running agents again. */
+const readAgain = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')));
 
 const draftOf = (body: string, over: Partial<DraftView> = {}): DraftView =>
   ({ v: 1, id: 'drf_01JD5DRAFT0000000000000000', created_at: '2026-12-28T02:00:00.000Z', updated_at: '2026-12-28T02:00:00.000Z', body, to: { host: 'claude-code', session: 'ses_claude', project_root: PROJECT.root, project_name: PROJECT.name, started_at: null }, project: PROJECT, files: [], status: 'live', ...over }) as DraftView;
@@ -125,13 +165,13 @@ async function choose(button: string, session: string) {
   click(document.querySelector(`[data-compose-session="${session}"]`));
 }
 
-async function open(request: { session?: string; draft?: DraftView; launch?: { agent: string } } = {}) {
+async function open(request: { session?: string; draft?: DraftView; launch?: { agent: string } } = {}, phone = false) {
   host = document.createElement('div');
   host.className = 'pn-inbox';
   document.body.appendChild(host);
   act(() => {
     root = createRoot(host!);
-    root.render(<ComposeDialog request={request} phone={false} current={null} lastSent={null} home="/home/charlie" onSent={() => {}} onJoined={() => {}} onSaved={() => {}} onDeleted={() => {}} onClose={() => {}} />);
+    root.render(<ComposeDialog request={request} phone={phone} current={null} lastSent={null} home="/home/charlie" onSent={() => {}} onJoined={() => {}} onSaved={() => {}} onDeleted={() => {}} onClose={() => {}} />);
   });
   await until(() => inDialog('[data-compose-to]:not([data-loading])') !== null, 'To');
 }
@@ -140,6 +180,15 @@ async function send(): Promise<Record<string, unknown>> {
   click(inDialog('[data-compose-send]'));
   await until(() => posts.some((p) => p.path === '/api/inbox/messages'), 'the Send');
   return posts.find((p) => p.path === '/api/inbox/messages')!.body;
+}
+
+/** The save on closing finds `theirs` from another window, and Use the other is pressed. */
+async function useTheOther(theirs: DraftView) {
+  conflict = theirs;
+  await act(async () => void document.querySelector('dialog[data-compose]')!.dispatchEvent(new Event('cancel', { cancelable: true })));
+  await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Use the other'), 'the conflict');
+  conflict = null;
+  click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Use the other')!);
 }
 
 const CODEX = { host: 'codex', session: 'ses_codex', label: 'Codex' };
@@ -198,17 +247,20 @@ test.skipIf(!hasDom)('Send to it instead: the named agent alone gets the message
   expect(body).not.toHaveProperty('tags');
 });
 
-test.skipIf(!hasDom)('Send to it instead of a new session: Ask instead puts the new session back', async () => {
+test.skipIf(!hasDom)('Send to it instead of a new session: Ask instead puts the new session back, with where it starts', async () => {
   canStart = true;
   await open({ launch: { agent: 'claude-code' } });
   await until(() => inDialog('[data-compose-to="start"]') !== null, 'the new session in To');
+  click(inDialog('button[data-compose-starts-in]'));
+  await until(() => inDialog('[data-compose-starts-in-value="rex"]') !== null, 'the Starts in menu');
+  click(inDialog('[data-compose-starts-in-value="rex"]'));
   await tag('Over to ', 'co', 'ses_codex');
   await until(() => line() === 'ask', 'the line');
   instead('handoff');
   expect(inTo()).toContain('Codex');
   instead('ask');
   const body = await send();
-  expect(body.to).toMatchObject({ launch: { agent: 'claude-code', project_id: 'prj_1' } });
+  expect(body.to).toMatchObject({ launch: { agent: 'claude-code', project_id: 'prj_1', start_in: 'rex' } });
   expect(body.tags).toEqual([CODEX]);
 });
 
@@ -301,6 +353,18 @@ test.skipIf(!hasDom).each([['on', true], ['off', false]])("Swarm %s: taken out i
   expect((await send()).tags).toEqual([{ host: 'pi', session: 'ses_pi', label: 'Pi' }]);
 });
 
+test.skipIf(!hasDom)("a phone: Add instead puts the named agent in To, and a tap on its row takes it out, its name plain words", async () => {
+  await open({ session: 'ses_claude' }, true);
+  await tag('Split this with ', 'co', 'ses_codex');
+  await until(() => line() === 'ask', 'the line');
+  instead('add');
+  expect(inTo()).toContain('Claude Code in ledger and Codex in ledger');
+  await choose('[data-compose-to]', 'ses_codex');
+  await until(() => !inTo().includes('Codex'), 'Codex taken out');
+  expect(chips()).toEqual([]);
+  expect(await send()).not.toHaveProperty('tags');
+});
+
 test.skipIf(!hasDom)("Swarm off: another agent picked in To's list of several takes To's place, as in To's own list", async () => {
   await open({ session: 'ses_claude' });
   await tag('Split this with ', 'co', 'ses_codex');
@@ -365,7 +429,7 @@ test.skipIf(!hasDom)('an agent that ends before Send is still sent to; a retry k
   expect(added.idempotency_key).not.toBe(first.idempotency_key as string);
   await until(() => inDialog('[data-compose-send]:not([disabled])') !== null, 'Send again');
   running = running.filter((s) => s.session !== 'ses_codex');
-  await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+  await readAgain();
   posts = [];
   refuseSend = false;
   const again = await send();
@@ -382,6 +446,194 @@ test.skipIf(!hasDom)('a reopened draft asks the agents its words name, by the na
   await until(() => posts.some((p) => p.path.includes('/drafts/')), 'the save');
   expect(posts.find((p) => p.path.includes('/drafts/'))!.body.tags).toEqual([{ session: 'ses_codex', label: 'Codex' }]);
   expect((await send()).tags).toEqual([CODEX]);
+});
+
+test.skipIf(!hasDom).each([
+  ['ended', () => (running = running.filter((s) => s.session !== 'ses_codex')), { session: 'ses_codex', label: 'Codex' }],
+  ["is on a linked computer that has not answered", () => link({ answers: false }), { session: 'ses_far', label: 'Porter' }],
+])('a reopened draft whose agent %s: the Send names it, never goes to To alone', async (_, now, gone) => {
+  now();
+  await open({ draft: draftOf(`Ask @${gone.label} about the refunds`, { tags: [gone] }) });
+  await until(() => inTo().includes('Claude Code'), 'To');
+  refuseSend = true;
+  expect((await send()).tags).toEqual([gone]);
+  // Its name taken out, the message is To's alone.
+  await until(() => inDialog('[data-compose-send]:not([disabled])') !== null, 'Send again');
+  await type('Ask about the refunds');
+  posts = [];
+  expect(await send()).not.toHaveProperty('tags');
+});
+
+test.skipIf(!hasDom)('a failed Send tried again once the computer of an agent it names has answered keeps its key: never a second thread', async () => {
+  link({ answers: false });
+  await open({ draft: draftOf('Ask @Porter about the refunds', { tags: [{ session: 'ses_far', label: 'Porter' }] }) });
+  await until(() => inTo().includes('Claude Code'), 'To');
+  refuseSend = true;
+  const first = await send();
+  await until(() => inDialog('[data-compose-send]:not([disabled])') !== null, 'Send again');
+  linked!.answers = true;
+  await readAgain();
+  await until(() => line() === 'ask', 'the line');
+  posts = [];
+  const again = await send();
+  expect(again.tags).toEqual([{ host: 'opencode', session: 'ses_far', label: 'Porter', machine: LAPTOP }]);
+  expect(again.idempotency_key).toBe(first.idempotency_key as string);
+});
+
+test.skipIf(!hasDom)('a Send refused by name, pressed again: its own key, since the outbox answers the refused one with the refusal for good', async () => {
+  link();
+  await open({ draft: draftOf('Ask @Codex about the refunds', { to: null, tags: [{ session: 'ses_codex', label: 'Codex' }] }) });
+  await chooseOn(LAPTOP, 'ses_far');
+  click(document.querySelector('[data-compose-session="ses_far"]'));
+  await until(() => inTo().includes('Porter'), 'Porter in To');
+  goneThere = true;
+  const there = () => posts.filter((p) => p.path === `/api/inbox/m/${LAPTOP}/messages`).map((p) => p.body.idempotency_key);
+  click(inDialog('[data-compose-send]'));
+  await until(() => inDialog('[data-compose-error]') !== null, 'the refusal');
+  goneThere = false;
+  click(inDialog('[data-compose-send]'));
+  await until(() => there().length === 2, 'the second Send');
+  expect(there()[1]).not.toBe(there()[0] as string);
+});
+
+test.skipIf(!hasDom)('an agent taken out of a reopened draft stays out when another one is named what it was', async () => {
+  running = [live('ses_claude', 'claude-code'), live('ses_codex', 'codex', 'Refund rules'), live('ses_pi', 'pi', 'Codex')];
+  await open({ draft: draftOf('Ask @Codex', { tags: [{ session: 'ses_codex', label: 'Codex' }] }) });
+  await until(() => line() === 'ask', 'the line');
+  await type('Ask ');
+  await until(() => line() === null, 'no agent named');
+  await tag('Ask ', 'cod', 'ses_pi');
+  await until(() => line() === 'ask', 'the line');
+  running = [...running, live('ses_more', 'pi', 'Later')];
+  await readAgain();
+  await type(`${words().value}@la`);
+  await until(() => offered().includes('ses_more'), 'the new list');
+  await type('Ask @Codex about the refunds');
+  expect((await send()).tags).toEqual([{ host: 'pi', session: 'ses_pi', label: expect.stringMatching(/^Codex/) }]);
+});
+
+test.skipIf(!hasDom)('Send to it instead is for the agent the line names, not one that ended', async () => {
+  await open({ session: 'ses_claude' });
+  await tag('Over to ', 'co', 'ses_codex');
+  await tag(`${words().value} or `, 'pi', 'ses_pi');
+  await until(() => line() === 'ask', 'the line');
+  running = running.filter((s) => s.session !== 'ses_codex');
+  await readAgain();
+  await until(() => offers().includes('handoff'), 'one agent on the line');
+  instead('handoff');
+  await until(() => inTo().includes('Pi'), 'Pi in To');
+  const body = await send();
+  expect(body.to).toMatchObject({ session: 'ses_pi' });
+  // The one that ended is named still: the Inbox says so, and nothing goes to Pi alone unsaid.
+  expect(body.tags).toEqual([CODEX]);
+});
+
+test.skipIf(!hasDom)('Send to it instead leaves out the agents added with + too, and Ask instead brings them back', async () => {
+  adoptSwarmOn(true);
+  await open({ session: 'ses_claude' });
+  await choose('[data-compose-add-agent]', 'ses_pi');
+  await until(() => inTo().includes('Pi'), 'Pi in To');
+  await tag('Over to ', 'co', 'ses_codex');
+  await until(() => line() === 'ask', 'the line');
+  instead('handoff');
+  await until(() => inTo().includes('Codex'), 'Codex in To');
+  expect(inTo()).not.toContain('Pi');
+  instead('ask');
+  expect(inTo()).toContain('Claude Code in ledger and Pi in ledger');
+  instead('handoff');
+  const body = await send();
+  expect(body.to).toMatchObject({ session: 'ses_codex' });
+  expect(body).not.toHaveProperty('tags');
+});
+
+test.skipIf(!hasDom)('Send to it instead ended by taking every name out: an agent added with + is To again, never nobody', async () => {
+  adoptSwarmOn(true);
+  await open();
+  await tag('', 'pi', 'ses_pi');
+  await until(() => inTo().includes('Pi'), 'Pi in To');
+  await choose('[data-compose-add-agent]', 'ses_claude');
+  await until(() => inTo().includes('Claude Code'), 'Claude Code added');
+  await tag('@Pi or ', 'co', 'ses_codex');
+  await until(() => line() === 'ask', 'the line');
+  instead('handoff');
+  await type('Look at the refunds');
+  await until(() => inTo().includes('Claude Code'), 'Claude Code in To');
+  expect((await send()).to).toMatchObject({ session: 'ses_claude' });
+});
+
+test.skipIf(!hasDom)('Send to it instead, then an agent added with +: it goes beside the one in To, and what was put aside stays out', async () => {
+  adoptSwarmOn(true);
+  running = [...running, live('ses_more', 'opencode', 'Porter')];
+  await open({ session: 'ses_claude' });
+  await choose('[data-compose-add-agent]', 'ses_pi');
+  await until(() => inTo().includes('Pi'), 'Pi in To');
+  await tag('Over to ', 'co', 'ses_codex');
+  await until(() => line() === 'ask', 'the line');
+  instead('handoff');
+  await choose('[data-compose-add-agent]', 'ses_more');
+  await until(() => inTo().includes('Porter'), 'Porter in To');
+  expect(line()).toBeNull();
+  const body = await send();
+  expect(body.to).toMatchObject({ session: 'ses_codex' });
+  expect(body.tags).toEqual([{ host: 'opencode', session: 'ses_more' }]);
+});
+
+test.skipIf(!hasDom)('opening a draft that names two agents saves nothing, whatever order it kept them in', async () => {
+  await open({ draft: draftOf('Ask @Pi and @Codex about the refunds', { tags: [{ session: 'ses_pi', label: 'Pi' }, { session: 'ses_codex', label: 'Codex' }] }) });
+  await until(() => chips().length === 2, 'both named');
+  await act(async () => void (await new Promise((r) => setTimeout(r, COMPOSE_AUTOSAVE_MS + 200))));
+  expect(posts.filter((p) => p.path.includes('/drafts/'))).toEqual([]);
+});
+
+/** That agent in To, from the linked computer's list or this one's. */
+async function chooseOn(computer: string, session: string) {
+  click(inDialog('[data-compose-to]'));
+  await until(() => inDialog(`[data-compose-switch="${computer}"]`) !== null, 'the switch');
+  click(inDialog(`[data-compose-switch="${computer}"]`));
+  await until(() => document.querySelector(`[data-compose-session="${session}"]`) !== null, `${session} in To's list`);
+}
+
+test.skipIf(!hasDom)("an agent on another computer than the thread's is tagged with its computer, one on the thread's is not", async () => {
+  link();
+  await open({ session: 'ses_claude' });
+  await tag('Ask ', 'por', 'ses_far');
+  await until(() => line() === 'ask', 'the line');
+  refuseSend = true;
+  expect((await send()).tags).toEqual([{ host: 'opencode', session: 'ses_far', label: 'Porter', machine: LAPTOP }]);
+  await until(() => inDialog('[data-compose-send]:not([disabled])') !== null, 'Send again');
+  await type('');
+  await chooseOn(LAPTOP, 'ses_far');
+  click(document.querySelector('[data-compose-session="ses_far"]'));
+  await tag('Ask ', 'co', 'ses_codex');
+  await until(() => line() === 'ask', 'the line');
+  click(inDialog('[data-compose-send]'));
+  const there = () => posts.find((p) => p.path === `/api/inbox/m/${LAPTOP}/messages`);
+  await until(() => there() !== undefined, 'the Send to Laptop');
+  expect(there()!.body.tags).toEqual([{ ...CODEX, machine: SELF }]);
+});
+
+test.skipIf(!hasDom).each([['takes tags', ['tag-across'], true], ['runs an older Plannotator', [], false]])('a linked computer that %s: whether @ lists its agents', async (_, marks, listed) => {
+  link({ marks });
+  await open({ session: 'ses_claude' });
+  // Its agents are read: To's list has them.
+  await chooseOn(LAPTOP, 'ses_far');
+  click(inDialog('[data-compose-to]'));
+  await type('Ask @');
+  await until(() => offered().includes('ses_pi'), 'the @ list');
+  expect(offered().includes('ses_far')).toBe(listed);
+});
+
+test.skipIf(!hasDom)('a linked computer whose older Plannotator takes no other agent in a New message: what is said names it', async () => {
+  link({ marks: [] });
+  await open({ session: 'ses_claude' });
+  await tag('Ask ', 'co', 'ses_codex');
+  await until(() => line() === 'ask', 'the line');
+  await chooseOn(LAPTOP, 'ses_far');
+  click(document.querySelector('[data-compose-session="ses_far"]'));
+  await until(() => inTo().includes('Porter'), 'Porter in To');
+  click(inDialog('[data-compose-send]'));
+  await until(() => inDialog('[data-compose-error]') !== null, 'the refusal');
+  expect(inDialog('[data-compose-error]')!.textContent).toContain('Laptop runs an older Plannotator');
 });
 
 test.skipIf(!hasDom)("the name the person gave an agent stays in the Inbox: @ writes the agent's own", async () => {
@@ -402,14 +654,21 @@ test.skipIf(!hasDom).each([
 ])("Use the other takes that draft's agents: %s", async (_, mine, tags) => {
   await open({ draft: draftOf(mine, { tags }) });
   await until(() => (line() === 'ask') === !!tags, "this draft's agents");
-  conflict = draftOf('Ask @Codex about the refunds', { tags: [{ session: 'ses_codex', label: 'Codex' }], updated_at: '2026-12-28T02:30:00.000Z' });
   await type(`${mine} today`);
-  await act(async () => void document.querySelector('dialog[data-compose]')!.dispatchEvent(new Event('cancel', { cancelable: true })));
-  await until(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Use the other'), 'the conflict');
-  conflict = null;
-  click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Use the other')!);
+  await useTheOther(draftOf('Ask @Codex about the refunds', { tags: [{ session: 'ses_codex', label: 'Codex' }], updated_at: '2026-12-28T02:30:00.000Z' }));
   await until(() => words().value === 'Ask @Codex about the refunds' && line() === 'ask', 'Codex asked');
   await until(() => chips().length === 1, 'its name a chip');
+});
+
+test.skipIf(!hasDom)("Use the other keeps that draft's To, though a name in these words had put the same agent there", async () => {
+  await open({ draft: draftOf('', { to: null }) });
+  await tag('', 'pi', 'ses_pi');
+  await until(() => inTo().includes('Pi'), 'Pi in To');
+  await useTheOther(draftOf('Look at the refunds', { to: { host: 'pi', session: 'ses_pi', project_root: PROJECT.root, project_name: PROJECT.name, started_at: null }, updated_at: '2026-12-28T02:30:00.000Z' }));
+  await until(() => words().value === 'Look at the refunds', 'the other words');
+  await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+  expect(inTo()).toContain('Pi');
+  expect((await send()).to).toMatchObject({ session: 'ses_pi' });
 });
 
 test.skipIf(!hasDom)('a mentioned title that holds /swarm turns nothing on, and the badge pressed off leaves the title whole', async () => {
