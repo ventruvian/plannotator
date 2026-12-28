@@ -243,12 +243,17 @@ export interface ComposeSnapshot {
   coordinator?: boolean;
   /** The threads the words mention (`mentionsKey`); absent counts as none. */
   mentions?: string;
+  /** The agents the words name with `@` (`tagsKey`); absent counts as none. */
+  tags?: string;
 }
 
 /** Which threads the words mention and where, as one string: another set is something new to save and to send. */
 export const mentionsKey = (mentions: InboxDraft['mentions'] | readonly { thread_id: string; at: number }[]): string => (mentions ?? []).map((m) => `${m.thread_id}@${m.at}`).join(',');
 
-export function draftSnapshot(draft: Pick<InboxDraft, 'body' | 'to' | 'files' | 'thread_name' | 'board_request' | 'coordinator' | 'start_in' | 'start_place' | 'mentions'> | null): ComposeSnapshot {
+/** The agents a draft tags, as one string. */
+export const tagsKey = (tags: InboxDraft['tags']): string => (tags ?? []).map((tag) => tag.session).join(',');
+
+export function draftSnapshot(draft: Pick<InboxDraft, 'body' | 'to' | 'files' | 'thread_name' | 'board_request' | 'coordinator' | 'start_in' | 'start_place' | 'mentions' | 'tags'> | null): ComposeSnapshot {
   return {
     body: draft?.body ?? '',
     session: draft?.to?.session ?? null,
@@ -258,6 +263,7 @@ export function draftSnapshot(draft: Pick<InboxDraft, 'body' | 'to' | 'files' | 
     startIn: startInKeptKey(draft?.start_in ?? null, draft?.start_place ?? null),
     coordinator: draft?.coordinator === true,
     mentions: mentionsKey(draft?.mentions),
+    tags: tagsKey(draft?.tags),
   };
 }
 
@@ -300,6 +306,7 @@ export function isDirty(now: ComposeSnapshot, saved: ComposeSnapshot, savedExist
     (now.board === true) !== (saved.board === true) ||
     (now.coordinator === true) !== (saved.coordinator === true) ||
     (now.mentions ?? '') !== (saved.mentions ?? '') ||
+    (now.tags ?? '') !== (saved.tags ?? '') ||
     (now.startIn ?? null) !== (saved.startIn ?? null)
   );
 }

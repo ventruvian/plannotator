@@ -6,12 +6,15 @@ import { AgentPill } from '../components/AgentPill';
 import { Tip } from '../components/Tip';
 import { ToPicker } from '../compose/ToPicker';
 import { PhoneToSheet } from '../compose/PhoneToSheet';
-import { agentsPickable, type ToMachine } from '../compose/toMachines';
+import { agentsPickable, findToSession, type ToMachine } from '../compose/toMachines';
 import type { StartThreadInput } from '../api';
 import { SwarmBadge } from './SwarmBadge';
 import { SWARM_TO_MARKS_DESK, SwarmToButton } from './SwarmToButton';
 import { carriesSwarm, swarmWordsFor } from './swarmSkillWords';
 import { useSwarmTip } from './useSwarmTip';
+
+const NO_IDS: readonly string[] = [];
+const NOBODY: ReadonlySet<string> = new Set();
 
 /** One more agent in New message's To: the session and the computer it is on (To's machine key). */
 export interface SwarmPick {
@@ -74,10 +77,15 @@ export function useSwarmPicks(input: {
   /** The words being written, and how to change them (the badge's press). */
   words: string;
   setWords: (change: (words: string) => string) => void;
+  /** The agents the words name with `@` (compose/useComposeTags.ts): in To beside the first while they do. */
+  tagged?: readonly string[];
   /** A phone's one list is To's own too: the row To names (or a start's key), To's own picks, and what To can start where. */
   to: { selected: string | null; start: (start: ComposeStart) => void; pick: (target: ComposeTarget) => void; launch: ComponentProps<typeof PhoneToSheet>['start']; ref?: RefObject<HTMLButtonElement | null> };
 }) {
-  const [picks, setPicks] = useState<SwarmPick[]>([]);
+  /** Added in To's own list. */
+  const [added, setPicks] = useState<SwarmPick[]>([]);
+  /** Named in the words and taken out of To's list since: out while the name stands. */
+  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(NOBODY);
   const [open, setOpen] = useState(false);
   const firstSession = input.first?.session ?? null;
   const keeps = input.on && (!!input.first || !!input.starting);
@@ -91,6 +99,20 @@ export function useSwarmPicks(input: {
       return kept.length === had.length ? had : kept;
     });
   }, [firstSession, keeps]);
+
+  const tagged = input.tagged ?? NO_IDS;
+  // The name gone, a new `@` pick of that agent adds it again.
+  useEffect(() => {
+    setLeftOut((had) => ([...had].every((id) => tagged.includes(id)) ? had : new Set([...had].filter((id) => tagged.includes(id)))));
+  }, [tagged]);
+  const picks = useMemo<SwarmPick[]>(() => {
+    if (!keeps) return added;
+    const named = tagged.filter((id) => id !== firstSession && !leftOut.has(id) && !added.some((p) => p.target.session === id)).flatMap((id) => findToSession(input.machines, id) ?? []);
+    return named.length > 0 ? [...added, ...named] : added;
+  }, [added, tagged, leftOut, firstSession, keeps, input.machines]);
+  const leave = (session: string) => {
+    if (tagged.includes(session)) setLeftOut((was) => new Set([...was, session]));
+  };
 
   // The Gather once for a second agent added, and once for a new agent being started; then the badge rests. A phone's
   // To list changes its one agent too (a new session among them): only a second agent plays it there.
@@ -117,6 +139,7 @@ export function useSwarmPicks(input: {
     const next = picks.find((p) => live.has(p.target.session));
     if (!next) return;
     setPicks((was) => was.filter((p) => live.has(p.target.session)));
+    if (firstSession) leave(firstSession);
     input.to.pick(next.target);
   };
   const stackRef = useRef<HTMLButtonElement | null>(null);
@@ -126,7 +149,13 @@ export function useSwarmPicks(input: {
   /** Adds the agent beside To, or takes it out; To's own first is never one of them. */
   const flip = (target: ComposeTarget, machine: string | null) => {
     const machineKey = input.machines.find((m) => (m.machine ?? null) === (machine ?? null))?.key ?? input.first?.machineKey ?? '';
-    if (target.session !== firstSession) setPicks((was) => (was.some((p) => p.target.session === target.session) ? was.filter((p) => p.target.session !== target.session) : [...was, { target, machineKey }]));
+    if (target.session === firstSession) return;
+    if (checked.has(target.session)) {
+      setPicks((was) => was.filter((p) => p.target.session !== target.session));
+      return leave(target.session);
+    }
+    setLeftOut((was) => (was.has(target.session) ? new Set([...was].filter((id) => id !== target.session)) : was));
+    if (!tagged.includes(target.session)) setPicks((was) => [...was, { target, machineKey }]);
   };
   const toggle = (target: ComposeTarget, machine: string | null) => {
     // Several in To (one button for them all): To's own first taken out, the next is To.
@@ -146,7 +175,7 @@ export function useSwarmPicks(input: {
   }, [open, highlight]);
   const tip = useSwarmTip(anchor && highlight > 0 && (!input.phone || open), on);
   const asIs = (pill: ReactNode) => pill;
-  if (!anchor) return { row: null, phoneTo: asIs, deskTo: asIs, picker: null, send: {}, picks, on: false };
+  if (!anchor) return { row: null, phoneTo: asIs, deskTo: asIs, picker: null, send: {}, picks, leftOut, on: false };
 
   // Add an agent stays beside To however many are in it (the owner, 2026-12-08: "I just always want the ability to add
   // agents. Especially when I start swarming, the plus button goes away"): it was drawn only while To had one agent.
@@ -322,5 +351,5 @@ export function useSwarmPicks(input: {
   );
   /** What Send adds to the new thread. */
   const send: Pick<StartThreadInput, 'tags'> = picks.length > 0 ? { tags: swarmPickTags(picks, input.machines, input.threadMachine, input.selfId) } : {};
-  return { row, phoneTo, deskTo, picker, send, picks, on };
+  return { row, phoneTo, deskTo, picker, send, picks, leftOut, on };
 }
