@@ -143,7 +143,7 @@ const inDialog = <T extends Element = HTMLElement>(selector: string) => document
  * Compose as App draws it. `drafts`: kept as the window keeps them (`POST /api/inbox/drafts/:id`); `api`: over the
  * real api (no transport: what the window's own compose does, "Send to that thread" and linked machines included).
  */
-async function compose(request: ComposeRequest, options: { drafts?: boolean; api?: boolean; current?: { id: string; root: string; name: string }; onClose?: () => void } = {}) {
+async function compose(request: ComposeRequest, options: { drafts?: boolean; api?: boolean; current?: { id: string; root: string; name: string }; onClose?: () => void; onSending?: () => void } = {}) {
   const current = options.current ?? { id: PROJECT.id, root: PROJECT.root, name: PROJECT.name };
   mount(
     <>
@@ -160,6 +160,7 @@ async function compose(request: ComposeRequest, options: { drafts?: boolean; api
         onSaved={() => {}}
         onDeleted={() => {}}
         onClose={options.onClose ?? (() => {})}
+        onSending={options.onSending}
         transport={options.api ? undefined : {
           sessions: async () => ({
             serverSession: 's',
@@ -401,29 +402,6 @@ test.skipIf(!hasDom)('a person who went elsewhere while the make was out is not 
   expect(readRoute().thread ?? null).toBeNull();
 });
 
-// The dialog closes with its Send (compose/composeAway.ts), so the person can be anywhere by the time it is made.
-test.skipIf(!hasDom)('made after the dialog closed: its chat opens where the person still is, never over another place or another New message', async () => {
-  setCoordinatorsForTest(true, []);
-  const from = readRoute();
-  const made = () => composeRequestOf(NEW_COORDINATOR_PREFILL, 'claude-code').onSent!({ threadId: 'thr_1', session: '', host: 'claude-code', projectName: 'harbor', draftId: null, coordinator: true, madeCoordinator: coordinator(9, 'thr_1'), from });
-  const settled = () => act(() => new Promise((r) => setTimeout(r, 30)));
-  window.location.hash = '#settings';
-  made();
-  await settled();
-  expect(readRoute().page).toBe('settings');
-  window.location.hash = '';
-  const next = document.createElement('dialog');
-  next.setAttribute('data-compose', '');
-  document.body.appendChild(next);
-  made();
-  await settled();
-  expect(readRoute().thread ?? null).toBeNull();
-  next.remove();
-  made();
-  await settled();
-  expect(readRoute().thread).toBe('thr_1');
-});
-
 test.skipIf(!hasDom)("made: focus goes to the chat that opened, not left on the page (the sidebar's New coordinator is gone)", async () => {
   setCoordinatorsForTest(true, []);
   let answer: (r: Response) => void = () => {};
@@ -444,6 +422,17 @@ test.skipIf(!hasDom)("made: focus goes to the chat that opened, not left on the 
   await until(() => readRoute().thread === 'thr_1', 'its chat open');
   await act(() => new Promise((r) => setTimeout(r, 450)));
   expectFocusOn(pane.querySelector('h2'), "the chat's subject");
+});
+
+test.skipIf(!hasDom)('Send never closes New coordinator early, its words safe in a draft or not: its chat opens where compose was', async () => {
+  setCoordinatorsForTest(true, []);
+  let closedEarly = 0;
+  await compose(composeRequestOf(NEW_COORDINATOR_PREFILL, 'claude-code'), { drafts: true, onSending: () => void closedEarly++ });
+  await until(() => inDialog('input[data-compose-start-name]') !== null, 'a new session in To');
+  typeWords();
+  act(() => inDialog('[data-compose-send]')!.click());
+  await until(() => readRoute().thread === 'thr_1', 'its chat open');
+  expect(closedEarly).toBe(0);
 });
 
 test.skipIf(!hasDom)('Escape with the chip pressed keeps the typed words as a draft, as New message does', async () => {

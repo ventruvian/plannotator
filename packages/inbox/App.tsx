@@ -251,7 +251,7 @@ import type { SettingsSection } from './settingsRoute';
 import { hiddenKnownAnswers } from './feedbackKnown';
 import type { ComposeHeld, ComposeJoined, ComposeRequest, ComposeSent } from './compose/ComposeDialog';
 import { heldLaunchToast } from './compose/heldLaunch'; import { draftSavedToast, sentToast, tieSentThread } from './compose/composeSentToasts';
-import { useAwayToasts, useComposeAway, useDraftsNotSending, type ComposeSending } from './compose/composeAway'; import { stillAt } from './coordinator/makeSentCoordinator';
+import { useAwayToasts, useComposeAway, useDraftsNotSending, type ComposeSending } from './compose/composeAway';
 import { ArtifactsWall } from './components/artifactsWallPart'; import { wallRowRoute } from './components/wallRows';
 import { readArtifactPins, sayArtifactMarks, sayArtifactPin } from './artifactPins';
 import { hearAgentFacesEvent, onAgentFaceRefused, readAgentFaces } from './agents/agentFaces';
@@ -2212,8 +2212,7 @@ function Inbox() {
       setShown((current) => (current === null ? groups : addOwnThreads(current, groups, [sent.threadId])));
     });
     if (sent.draftId) void refreshDrafts();
-    // A New coordinator's chat opens instead (makeSentCoordinator), unless the person went elsewhere meanwhile.
-    if (!sent.coordinator || (sent.from && !stillAt(sent.from))) showToast(sentToast(sent, () => {
+    if (!sent.coordinator) (closed ? awayToasts.answered : showToast)(sentToast(sent, () => {
       dismissToast();
       go({ page: 'inbox', project: routeRef.current.page === 'inbox' ? routeRef.current.project : null, thread: sent.threadId });
     }), 7000);
@@ -2237,7 +2236,8 @@ function Inbox() {
     if (!closed) closeCompose(held.draftId ? draftNeighbour(held.draftId) : null);
     if (held.draftId) void refreshDrafts();
     const { toast: heldToast, ms } = heldLaunchToast(held, showToast, dismissToast, () => void refreshDrafts());
-    showToast(heldToast, ms);
+    if (closed) awayToasts.answered(heldToast, ms, true);
+    else showToast(heldToast, ms);
   };
   const lastSentRef = useRef(lastSent);
   const rememberSent = (session: string) => {
@@ -2485,7 +2485,7 @@ function Inbox() {
   const armToastTimer = (ms: number) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastDeadline.current = Date.now() + ms;
-    toastTimer.current = setTimeout(() => {
+    toastTimer.current = ms === Infinity ? null : setTimeout(() => {
       toastTimer.current = null;
       setToast(null);
     }, ms);
@@ -2506,7 +2506,7 @@ function Inbox() {
     armToastTimer(ms);
   };
   const hiddenInList = useHiddenInList(afterWrite, showToast);
-  useAwayToasts({ gone: composeAway.gone, composing: compose !== null, toast, show: showToast, dismiss: dismissToast, onReopen: (key) => (dismissToast(), reopenCompose(key)) });
+  const awayToasts = useAwayToasts({ gone: composeAway.gone, composing: compose !== null, toast, show: showToast, dismiss: dismissToast, onReopen: (key) => (dismissToast(), reopenCompose(key)) });
   /** A swipe in progress pauses the toast's timer; a spring-back resumes it (at least 1.5 s more, so it never vanishes on release). */
   const holdToast = useCallback((held: boolean) => {
     if (held) {
@@ -5838,7 +5838,7 @@ function Inbox() {
       )}
       {floaters.layer}
       {ask.layer}
-      {toast && !toast.hidden && soundDialog !== 'open' && !agentNoteOpen && <InboxToast toast={toast} phone={phone} onDismiss={dismissToast} onHold={holdToast} />}
+      {toast && !toast.hidden && soundDialog !== 'open' && !agentNoteOpen && <InboxToast toast={toast} phone={phone} onDismiss={() => (awayToasts.closed(), dismissToast())} onHold={holdToast} />}
       <SearchHost
         mounted={searchMounted} open={searchOpen}
         phone={phone} onSettingsStale={refreshSettings}
@@ -5878,7 +5878,8 @@ function Inbox() {
           onJoined={composeJoined}
           onSent={(sent) => {
             rememberSent(sent.session);
-            composeSent(sent, !!composeAway.take((one) => one.key === key));
+            const closed = !!composeAway.take((one) => one.key === key);
+            composeSent(sent, closed);
             // Sent from an older machine's "Start an agent on <machine>": that machine's row says Asked, then Updated.
             const asked = machineAskCompose.current;
             if (asked && asked.request === request && sent.machine === asked.machine) {
@@ -5890,7 +5891,7 @@ function Inbox() {
               writeRoute({ page: 'inbox', reviews: reviewsScope(), project: null, thread: sent.threadId });
               pulls.reloadRows();
             }
-            tieSentThread(sent, { cards: () => refreshCards(), pulls: () => pulls.reload(), show: showToast });
+            tieSentThread(sent, { cards: () => refreshCards(), pulls: () => pulls.reload(), show: closed ? awayToasts.answered : showToast });
           }}
           onSaved={composeSaved}
           onDeleted={(draft) => {

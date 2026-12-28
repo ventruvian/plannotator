@@ -59,7 +59,7 @@ export function composeRequestOf(prefill: ComposerPrefill, lastAgent: string | n
     ? told
     : (sent: ComposeSent | { held: ComposeHeld }) => {
         told?.(sent);
-        if (!('held' in sent) && sent.coordinator) void makeSentCoordinator(sent.threadId, toast, sent.coordinatorScope, sent.coordinatorLinked, sent.madeCoordinator, sent.from);
+        if (!('held' in sent) && sent.coordinator) void makeSentCoordinator(sent.threadId, toast, sent.coordinatorScope, sent.coordinatorLinked, sent.madeCoordinator);
       };
   // A draft reopens as the Drafts page opens it: its own words, files, To and start.
   if (prefill.draft) return { body: prefill.draft.body, draft: prefill.draft, ...(onSent ? { onSent } : {}) };

@@ -80,6 +80,42 @@ test.skipIf(!hasDom)('a draft saved with To = Inbox assistant opens with it pick
   expect(host.querySelector('output')!.getAttribute('data-to')).toBe('assistant');
 });
 
+test.skipIf(!hasDom)("a New message closed with its Send has no part in the open one's pick, and comes back to the To it had", async () => {
+  stubFetch();
+  const seen: Record<string, boolean> = {};
+  const Dialog = ({ name, away, draftTo }: { name: string; away?: boolean; draftTo?: { host: string } }) => ((seen[name] = store.useAssistantTo(draftTo, away)), null);
+  const Two = ({ first, second }: { first: 'open' | 'away' | 'gone'; second: boolean }) => {
+    store.useAssistantSwitchFromSettings({ experimental: { assistant: { on: true, env: null } } as never });
+    return (
+      <>
+        {first !== 'gone' && <Dialog key="first" name="first" away={first === 'away'} draftTo={store.ASSISTANT_DRAFT_TO} />}
+        {second && <Dialog key="second" name="second" />}
+      </>
+    );
+  };
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  const show = (first: 'open' | 'away' | 'gone', second: boolean) => act(async () => root!.render(<Two first={first} second={second} />));
+  // Its draft was for the assistant; To then named an agent, and Send closed it.
+  await show('open', false);
+  expect(seen.first).toBe(true);
+  await act(async () => store.pickAssistant(false));
+  await show('away', false);
+  await show('away', true);
+  await act(async () => store.pickAssistant(true));
+  expect(seen).toEqual({ first: false, second: true });
+  // The first one's Send went: the second still goes to the assistant.
+  await show('gone', true);
+  expect(seen.second).toBe(true);
+  await show('gone', false);
+  await show('open', false);
+  await act(async () => store.pickAssistant(false));
+  await show('away', false);
+  await show('open', false);
+  expect(seen.first).toBe(false);
+});
+
 test.skipIf(!hasDom)('switch on and turned on: Settings shows it, To offers it, and picking it names it in To', async () => {
   stubFetch();
   let closed = 0;

@@ -10,7 +10,7 @@
  * DOM-gated: runs under DOM_TESTS=1 (happy-dom), from tests/dom-test-list.txt.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -19,9 +19,12 @@ import { join } from 'node:path';
 
 import { NO_BROWSER } from '../../tests/helpers/no-browser';
 import { SERVER_SCRIPT } from '../../tests/helpers/inbox-dom-server-script';
+import type { AwayCompose } from './compose/composeAway';
+import type { InboxToastModel } from './components/Toast';
 
 const hasDom = typeof document !== 'undefined';
 const { InboxApp } = (hasDom ? await import('./App') : {}) as typeof import('./App');
+const { useAwayToasts } = (hasDom ? await import('./compose/composeAway') : {}) as typeof import('./compose/composeAway');
 const { COMPOSE_BOARD_CHOICE_KEY } = (hasDom ? await import('./compose/model') : {}) as typeof import('./compose/model');
 const { laterArm, laterArmedAt, laterDisarm } = (hasDom ? await import('./data/later') : {}) as typeof import('./data/later');
 
@@ -313,6 +316,8 @@ test.skipIf(!hasDom)('a refusal that asks for a next step: Reopen lands on that 
   type('Tidy the readme.');
   pressSend();
   await until(() => toastAction()?.textContent === 'Reopen', 'the refusal');
+  // A press begins outside the details, which close on one while they show.
+  act(() => void toastAction()!.dispatchEvent(new Event('pointerdown', { bubbles: true })));
   press(toastAction());
   await until(() => dialog() !== null, 'the dialog again');
   expect(inDialog('[data-compose-trust-circle]')!.getAttribute('aria-expanded')).toBe('true');
@@ -349,6 +354,8 @@ test.skipIf(!hasDom)('two at once: the second New message starts empty with its 
   expect(sends[1]!.idempotency_key).not.toBe(sends[0]!.idempotency_key);
   expect(sends[1]!.draft_id).not.toBe(sends[0]!.draft_id);
   await until(() => toastAction()?.textContent === 'Reopen', "the first one's refusal");
+  await settle(200);
+  expect(toastAction()?.textContent).toBe('Reopen');
   expect(toast()).toContain('That session is not live any more: nothing was sent.');
 
   // The second goes and takes the toast's place; the first is still only in its draft, and is offered again.
@@ -453,4 +460,85 @@ test.skipIf(!hasDom)('a reopened draft with a file: refused, Reopen still has th
   expect(sends[1]).toEqual(sends[0]!);
   expect(sends[1]!.uploads).toEqual([up.upload.upload_id]);
   expect(await drafts()).toEqual([]);
+});
+
+/** A draft written before the window opens, so its row can be deleted there. */
+async function keepDraft(body: string) {
+  const { serverSession } = await read<{ serverSession: string }>('/api/inbox/settings');
+  const id = `drf_${'3'.repeat(26)}`;
+  expect((await loopback(`/api/inbox/drafts/${id}`, 'POST', JSON.stringify({ serverSession, body, to: null, project: null, files: [], base: null }))).status).toBe(200);
+  return id;
+}
+const undo = () => document.querySelector('[data-inbox-toast] [data-toast-undo]');
+
+test.skipIf(!hasDom)("an Undo on screen has its time: neither \"on its way\" nor the answer takes its place, and the answer is said once it is gone", async () => {
+  const id = await keepDraft('An older idea.');
+  const held = gate();
+  answerSend = () => held.answer;
+  await renderApp();
+  await openCompose();
+  await pick('ses_a');
+  type('Look at the relay budget.');
+  pressSend();
+  await until(() => dialog() === null, 'the dialog gone');
+  press(host!.querySelector('[data-drafts-nav]'));
+  await until(() => host!.querySelector(`[data-draft-id="${id}"] [data-draft-delete]`) !== null, 'the older draft');
+  press(host!.querySelector(`[data-draft-id="${id}"] [data-draft-delete]`));
+  await until(() => undo() !== null, 'its Undo');
+  held.open(null);
+  await until(async () => (await drafts()).length === 0, 'the message sent');
+  await settle(500);
+  expect(toast()).toContain('Draft deleted');
+  press(undo());
+  await until(() => toast()?.includes('Sent to Claude Code') === true, 'the answer, after the Undo');
+  await until(async () => (await drafts()).map((d) => d.body).join() === 'An older idea.', 'the deleted draft back');
+});
+
+test.skipIf(!hasDom)('held for a linked computer while another New message is open: no draft is left, and its Cancel waits until it can be pressed', async () => {
+  launch = STARTS();
+  mini = { agents: [{ agent: 'claude-code', name: 'Claude Code' }], projects: [{ id: 'prj_infra', name: 'infra', root: '/Users/mini/code/infra', exists: true }] };
+  const held = gate();
+  answerSend = () => held.answer;
+  await renderApp();
+  await openCompose();
+  await pickStart();
+  press(inDialog('[data-compose-folder]'));
+  await until(() => inDialog('[data-compose-folder-option="prj_infra"]') !== null, "Mac mini's projects");
+  press(inDialog('[data-compose-folder-option="prj_infra"]'));
+  type('Rotate the staging password.');
+  pressSend();
+  await until(() => dialog() === null, 'the dialog gone');
+  await openCompose();
+  held.open({ status: 202, body: { outbox: { key: 'k1', machine: MINI, route: 'messages', state: 'queued', queued_at: '2026-12-01T09:00:00.000Z', settled_at: null, status: null, answer: null }, machine: machine(MINI, 'Mac mini', { state: 'offline' }) } });
+  await until(async () => (await drafts()).length === 0, 'the draft done');
+  await settle(200);
+  expect(toastAction()).toBeNull();
+  act(() => void dialog()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  await until(() => toastAction()?.textContent === 'Cancel', 'the held toast');
+});
+
+test.skipIf(!hasDom)("a refusal's toast has no time limit, and only Reopen or its \u00d7 end it", async () => {
+  const one = { key: 1, request: {}, opener: null, refused: 'That did not work.', sending: { draft: null, agent: 'Pi', projectName: 'billing', launched: false, later: false } } as AwayCompose;
+  let limit = 0;
+  let up: InboxToastModel | null = null;
+  let hook!: ReturnType<typeof useAwayToasts>;
+  let set!: (toast: InboxToastModel | null) => void;
+  const Window = () => {
+    const [toast, setToast] = useState<InboxToastModel | null>(null);
+    up = toast;
+    set = setToast;
+    hook = useAwayToasts({ gone, composing: false, toast, show: (next, ms) => (setToast({ ...next, id: 1 }), (limit = ms)), dismiss: () => setToast(null), onReopen: () => {} });
+    return null;
+  };
+  const gone = [one];
+  host = document.createElement('div');
+  root = createRoot(host);
+  await act(async () => root!.render(<Window />));
+  expect(up!.lead).toBe('Not sent. That did not work.');
+  expect(limit).toBe(Infinity);
+  // Another action's end takes the window's toast down with it, whichever it is (an Undo that took long).
+  await act(async () => set(null));
+  expect(up!.lead).toBe('Not sent. That did not work.');
+  await act(async () => (hook.closed(), set(null)));
+  expect(up).toBeNull();
 });

@@ -16,7 +16,7 @@ import type { ComposeRequest } from './dialogProps';
 
 /** What a dialog says as it closes with its Send on its way. */
 export interface ComposeSending {
-  /** The draft that holds its words (null: nothing was written, a New coordinator sent empty). */
+  /** The draft that holds its words (null: the Inbox holds none). */
   draft: Pick<DraftView, 'id' | 'updated_at'> | null;
   /** Who it goes to, as the toast names it ("Claude Code"), and where. */
   agent: string;
@@ -43,8 +43,6 @@ type Toast = Omit<InboxToastModel, 'id'>;
 export const SENDING_TOAST_AFTER_MS = 300;
 /** Until the answer replaces it: longer than any start's checks take. */
 const SENDING_TOAST_MS = 120_000;
-/** Long enough to read and reach Reopen, as a held Send's Cancel (heldLaunch.ts). */
-const REFUSED_TOAST_MS = 12_000;
 
 export function sendingToast({ agent, projectName, launched }: ComposeSending): Toast {
   const lead = `${launched ? 'Starting' : 'Sending to'} ${agent}…`;
@@ -109,24 +107,32 @@ export function useDraftsNotSending(drafts: DraftView[] | null, gone: readonly A
   }, [drafts, gone]);
 }
 
+/** An Undo in sight is the only way back from what it says. */
+const undoUp = (toast: InboxToastModel | null): boolean => !!toast?.onUndo && !toast.hidden;
+
 /**
- * The window has one toast, and an open New message covers it. So a refusal waits for the dialog open now to close, and
- * one whose toast another took the place of (the next Send's) is said again once that one leaves, until it had its time
- * or was closed. The "on its way" toast gives way to anything and is not said again.
+ * The window has one toast, and an open New message covers it. A refusal has no time limit: only Reopen or its × end
+ * it (the message was not sent, and nothing else says so). It waits for the dialog open now to close and for another's
+ * toast to go, and one whose toast was taken comes back once that place is free. An answer waits for an Undo to go, and
+ * a held Send's, whose Cancel must be in reach, for the dialog too. "On its way" gives way to anything but takes no
+ * Undo's place.
  */
 export function useAwayToasts(input: {
   gone: readonly AwayCompose[];
   /** A New message is open. */
   composing: boolean;
   toast: InboxToastModel | null;
+  /** `Infinity`: until it is closed. */
   show: (toast: Toast, ms: number) => void;
   dismiss: () => void;
   onReopen: (key: number) => void;
 }) {
   const { gone, composing, toast } = input;
-  /** The one of ours on screen, known by its words, and the Sends each kind was said for. */
+  /** The one of ours on screen, known by its words, and the Sends whose "on its way" was said or refusal closed. */
   const up = useRef<{ key: number; lead: string; refusal: boolean } | null>(null);
   const said = useRef({ going: new Set<number>(), refused: new Set<number>() });
+  /** Answers held back until they can be seen and nothing is lost by them. */
+  const waiting = useRef<{ toast: Toast; ms: number; inReach: boolean }[]>([]);
   const latest = useRef(input);
   latest.current = input;
   const put = (one: AwayCompose, model: Toast, ms: number) => {
@@ -136,19 +142,22 @@ export function useAwayToasts(input: {
 
   useEffect(() => {
     for (const set of Object.values(said.current)) for (const key of set) if (!gone.some((one) => one.key === key)) set.delete(key);
+    if (toast?.lead !== up.current?.lead) up.current = null;
     const mine = up.current;
-    if (mine && toast?.lead !== mine.lead) {
+    const answer = !toast || mine ? waiting.current.find((one) => !(composing && one.inReach)) : undefined;
+    if (answer) {
+      waiting.current = waiting.current.filter((one) => one !== answer);
       up.current = null;
-      // Left by itself or closed, in sight: it had its turn. Replaced, or left under an open dialog: it comes again.
-      if (!toast && mine.refusal && !composing) said.current.refused.add(mine.key);
+      latest.current.show(answer.toast, answer.ms);
+      return;
     }
-    const onItsWay = up.current && !up.current.refusal ? up.current : null;
+    const onItsWay = mine && !mine.refusal ? mine : null;
     const next = composing ? undefined : gone.find((one) => one.refused !== null && !said.current.refused.has(one.key));
     // Nothing, or only an "on its way", is on screen: said now. Another toast (an Undo) has its time first.
     if (next && (!toast || onItsWay)) {
-      put(next, { icon: 'warn', lead: refusedWords(next.refused!), wrap: true, action: { label: 'Reopen', onPress: () => latest.current.onReopen(next.key) } }, REFUSED_TOAST_MS);
+      put(next, { icon: 'warn', lead: refusedWords(next.refused!), wrap: true, action: { label: 'Reopen', onPress: () => latest.current.onReopen(next.key) } }, Infinity);
     } else if (onItsWay && !gone.some((one) => one.key === onItsWay.key && one.refused === null)) {
-      // Answered with no toast of its own (a new coordinator's chat opened, or a refusal that waits): it is not on its way.
+      // Answered, and what it says waits: it is not on its way.
       up.current = null;
       latest.current.dismiss();
     }
@@ -157,13 +166,26 @@ export function useAwayToasts(input: {
 
   // On its way, said unless the answer beat it.
   const going = gone.findLast((one) => one.refused === null && !one.sending.later && !said.current.going.has(one.key));
+  const undo = undoUp(toast);
   useEffect(() => {
-    if (!going) return;
+    if (!going || undo) return;
     const timer = setTimeout(() => {
       for (const one of latest.current.gone) if (one.refused === null) said.current.going.add(one.key);
       if (!(up.current?.refusal && latest.current.toast)) put(going, sendingToast(going.sending), SENDING_TOAST_MS);
     }, SENDING_TOAST_AFTER_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [going?.key]);
+  }, [going?.key, undo]);
+
+  return {
+    /** What a closed dialog's Send came to. `inReach`: it holds an action that must not run out under an open New message. */
+    answered: (model: Toast, ms: number, inReach = false) => {
+      if (undoUp(latest.current.toast) || (inReach && latest.current.composing)) waiting.current.push({ toast: model, ms, inReach });
+      else latest.current.show(model, ms);
+    },
+    /** The person closed the toast on screen (its ×, a swipe): a refusal's is not said again. */
+    closed: () => {
+      if (up.current?.refusal) said.current.refused.add(up.current.key);
+    },
+  };
 }

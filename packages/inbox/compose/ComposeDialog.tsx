@@ -389,14 +389,14 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const trustChangedAt = useRef(0);
   useEffect(() => setTrustInfo(false), [start?.agent, start?.project.id]);
   useEffect(() => {
-    if (!trustInfoOpen) return;
+    if (!trustInfoOpen || away) return;
     const onDown = (event: PointerEvent) => {
       const at = event.target as Element | null;
       if (at && !at.closest('[data-compose-trust-ask], [data-compose-trust-circle]')) setTrustInfo(false);
     };
     document.addEventListener('pointerdown', onDown, true);
     return () => document.removeEventListener('pointerdown', onDown, true);
-  }, [trustInfoOpen]);
+  }, [trustInfoOpen, away]);
 
   // New review's first step (ReviewFirst.tsx): the folder picked stands for To's project until an agent is chosen.
   const first = useReviewFirst(box, typed, reviewKind, model, current, { dialog: dialogRef, words: textRef });
@@ -611,7 +611,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   // Nothing written: no words, no files, no typed thread name. An empty compose is never kept as a draft.
   const empty = body.trim() === '' && files.files.length === 0 && threadName.trim() === '';
   const saved = draftSnapshot(draft);
-  const offersAssistant = !box && !card && !pulls && !transport && !co.on, viaAssistant = useAssistantTo(request.draft?.to) && offersAssistant; // A plain New message only: others' Sends carry more.
+  const offersAssistant = !box && !card && !pulls && !transport && !co.on, viaAssistant = useAssistantTo(request.draft?.to, away) && offersAssistant; // A plain New message only: others' Sends carry more.
   const dirty = isDirty({ body, session: viaAssistant ? ASSISTANT_DRAFT_TO.session : chosen, files: uploadIds, threadName, board: boardRequest, startIn: startsIn.kept, coordinator: co.kept }, saved, draft !== null) || files.uploading;
   // A draft from the first key: saved after a pause in typing, and as the page hides or goes (composeAutosave.ts).
   const autosave = useComposeAutosave({ id: draftId.current, opened: request.draft?.updated_at ?? null, fresh: !request.draft, keeps: keepsDrafts, unsaved: dirty, empty, ready: !files.uploading && busy === null && !conflict && body.length <= INBOX_DRAFT_BODY_MAX, written: [body, threadName, uploadIds.join(','), viaAssistant ? ASSISTANT_DRAFT_TO.host : (chosen ?? ''), boardRequest, startsIn.kept ?? '', co.kept].join('\u0000'), input: (base) => draftInput(base), onDraft: (held) => (setDraft(held), setError((said) => (said === saveError.current ? null : said))) });
@@ -737,7 +737,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     try {
       // A save on its way lands first: the Send takes the draft the Inbox holds (none once deleted), and none lands after.
       // New message then closes as its Send goes (composeAway.ts): only once its words are safe in that draft.
-      const closes = !!props.onSending && keepsDrafts && !viaAssistant && (await autosave.keep());
+      const closes = !!props.onSending && keepsDrafts && !viaAssistant && !co.on && (await autosave.keep());
       await autosave.settle();
       const draft = autosave.mayHold() ? { id: draftId.current } : null;
       // The skills the words reference go with the message as one block at its end, as New message's do (skills.ts).
@@ -791,9 +791,9 @@ export function ComposeDialog(props: ComposeDialogProps) {
         ...(transport ? {} : swarm.send),
       };
       const projectWords = start ? (startMachineName ? `${start.project.name} · ${startMachineName}` : start.project.name) : targetMachineName ? `${target!.project.name} · ${targetMachineName}` : target!.project.name;
-      const gone = closes ? leaving.leave({ draft: draft && { id: draft.id, updated_at: autosave.base() ?? '' }, agent: hostLabel(start ? start.agent : target!.host, start ? undefined : target!.runtime), projectName: projectWords, launched: !!start }) : null;
+      const laterAt = closes ? leaving.leave({ draft: draft && { id: draft.id, updated_at: autosave.base() ?? '' }, agent: hostLabel(start ? start.agent : target!.host, start ? undefined : target!.runtime), projectName: projectWords, launched: !!start }) : null;
       // Another machine's project (remote launch) or running agent: through the forward, so that machine's Inbox takes it.
-      if (!transport && (await composeSendLater(input, machine, gone?.at))) return void (draft && void inboxApi.deleteDraft(draft.id).catch(() => {}), props.onClose()); // Send later: it starts at its time.
+      if (!transport && (await composeSendLater(input, machine, laterAt))) return void (draft && void inboxApi.deleteDraft(draft.id).catch(() => {}), props.onClose()); // Send later: it starts at its time.
       const result = transport ? await transport.startThread(input) : await inboxApi.startThread(input, machine);
       // Drafts stay on this computer (the forward drops `draft_id`): the one this was sent from is done here.
       if (machine && draft) void inboxApi.deleteDraft(draft.id).catch(() => {});
@@ -810,13 +810,14 @@ export function ComposeDialog(props: ComposeDialogProps) {
           }
         : { session: target!.session, host: target!.host, projectName: projectWords };
       if (box) forgetUnsentReview();
-      const sent: ComposeSent = { threadId: result.thread_id, session: sentTo.session, host: sentTo.host, ...(!start && target?.runtime ? { runtime: target.runtime } : {}), projectName: machine ? sentTo.projectName : (result.project?.name ?? sentTo.projectName), draftId: draft?.id ?? null, cardId: card?.id ?? null, pullKeys: pulls?.keys ?? null, pullAsk: boxPull ? reviewBoxPullAsk(box?.ask, body).kind : pulls ? pullLaunchAsk(body, pulls.ask_line) : null, ...(start ? { launched: true } : {}), ...(machine ? { machine } : {}), ...co.sent, madeCoordinator: result.coordinator ?? result.coordinator_error, ...(gone ? { from: gone.from } : {}) };
+      const sent: ComposeSent = { threadId: result.thread_id, session: sentTo.session, host: sentTo.host, ...(!start && target?.runtime ? { runtime: target.runtime } : {}), projectName: machine ? sentTo.projectName : (result.project?.name ?? sentTo.projectName), draftId: draft?.id ?? null, cardId: card?.id ?? null, pullKeys: pulls?.keys ?? null, pullAsk: boxPull ? reviewBoxPullAsk(box?.ask, body).kind : pulls ? pullLaunchAsk(body, pulls.ask_line) : null, ...(start ? { launched: true } : {}), ...(machine ? { machine } : {}), ...co.sent, madeCoordinator: result.coordinator ?? result.coordinator_error };
       for (const tell of [props.onSent, request.onSent, co.onSent, reviewWork.comments?.onSent]) tell?.(sent); // The review page's comments, only when they went (their own work).
     } catch (cause) {
       if (cause instanceof InboxHeldError && (start?.machine || targetOn) && props.onHeld) {
         // That machine's Inbox could not take it now (asleep, or slow): it waits in this Inbox's outbox and starts there
         // when it is back. Compose closes; the window's toast offers Cancel while it has not left.
-        if (draft) void inboxApi.deleteDraft(draft.id).catch(() => {});
+        const holds = autosave.mayHold() ? draftId.current : null; // As it is now: saved since the press, maybe (`keep`).
+        if (holds) void inboxApi.deleteDraft(holds).catch(() => {});
         if (start?.machine && given && 'name' in given) holdStartName(cause.outbox.key, given.name, start.machine);
         [props.onHeld, (held: ComposeHeld) => request.onSent?.({ held }), reviewWork.comments?.onSent].forEach((tell) => tell?.({
           key: cause.outbox.key,
@@ -826,7 +827,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
           agentName: start ? start.name : hostLabel(target!.host, target!.runtime),
           // E9: what that machine does first when it's back.
           ...(start?.clone ? { first: `clones ${start.clone.slug}` } : start?.create ? { first: `makes ${start.project.name}` } : {}),
-          draftId: draft?.id ?? null,
+          draftId: holds,
           files: uploadIds,
           words: { body, ...(threadName ? { thread_name: threadName } : {}), ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}) },
         }));

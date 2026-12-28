@@ -3,7 +3,7 @@
  * App adopts the switch from each settings read (app/experimentalSwitches.ts); off, nothing here reads, draws or
  * listens. On, Settings shows its section, and New message offers "Inbox assistant" in To once it has an agent to run as.
  */
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { INBOX_ASSISTANT_WAITING_HOST, type InboxDraftTo } from '@plannotator/core/inbox-types';
 import { apiGet, apiPost, type SettingsModel } from '../api';
 import { inboxUrl } from '../inboxUrl';
@@ -67,15 +67,21 @@ export async function assistantSend(input: { body: string; uploads: string[]; id
 /** A draft saved with "Inbox assistant" in To keeps it so (`to.host`), and opens with it picked again. */
 export const ASSISTANT_DRAFT_TO: InboxDraftTo = { host: INBOX_ASSISTANT_WAITING_HOST, session: 'assistant', project_root: null, project_name: null, started_at: null };
 
-/** New message: whether To names the assistant (a draft saved to it opens with it); the pick ends with the dialog. */
-export function useAssistantTo(draftTo?: { host: string } | null): boolean {
+/**
+ * New message: whether To names the assistant (a draft saved to it opens with it); the pick ends with the dialog.
+ * `away`: closed with its Send on its way (compose/composeAway.ts), which never goes to the assistant: the pick is the
+ * open New message's alone, and a reopened one keeps the To it was sent to.
+ */
+export function useAssistantTo(draftTo?: { host: string } | null, away = false): boolean {
   const on = useAssistantPicked();
   const fromDraft = draftTo?.host === INBOX_ASSISTANT_WAITING_HOST;
+  const wasAway = useRef(false);
   useEffect(() => {
-    if (fromDraft) pickAssistant(true);
+    if (away) return void (wasAway.current = true);
+    if (fromDraft && !wasAway.current) pickAssistant(true);
     return () => pickAssistant(false);
-  }, [fromDraft]);
-  return on;
+  }, [fromDraft, away]);
+  return on && !away;
 }
 
 /** Whether the switch is on (Settings' section shows). */
