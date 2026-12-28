@@ -251,6 +251,8 @@ import type { SettingsSection } from './settingsRoute';
 import { hiddenKnownAnswers } from './feedbackKnown';
 import type { ComposeHeld, ComposeJoined, ComposeRequest, ComposeSent } from './compose/ComposeDialog';
 import { heldLaunchToast } from './compose/heldLaunch';
+import { useAwayToasts, useComposeAway, useDraftsNotSending, type ComposeSending } from './compose/composeAway';
+import { stillAt } from './coordinator/makeSentCoordinator';
 import { ArtifactsWall } from './components/artifactsWallPart'; import { wallRowRoute } from './components/wallRows';
 import { readArtifactPins, sayArtifactMarks, sayArtifactPin } from './artifactPins';
 import { hearAgentFacesEvent, onAgentFaceRefused, readAgentFaces } from './agents/agentFaces';
@@ -601,7 +603,10 @@ function Inbox() {
   /** Where focus goes once compose closes or a draft row goes: the opener, else `focusFallback(next)`. */
   const pendingFocus = useRef<{ opener: HTMLElement | null; next: string | null } | null>(null);
   /** New message's drafts, and open threads holding unsent work (approval "inbox-reply-drafts"): data/queries/drafts.ts. */
-  const { drafts, replies: replyDrafts } = useDrafts();
+  const { drafts: draftsHeld, replies: replyDrafts } = useDrafts();
+  /** New messages closed with their Send on its way, or refused since and not reopened (compose/composeAway.ts). */
+  const composeAway = useComposeAway();
+  const drafts = useDraftsNotSending(draftsHeld, composeAway.gone);
   const setDrafts = useCallback((change: (drafts: DraftView[]) => DraftView[]) => changeDrafts(queryClient, change), [queryClient]);
   /**
    * The open thread's reply draft and its files read again (signal.ts): a draft saved or discarded (`event: drafts`),
@@ -2106,7 +2111,23 @@ function Inbox() {
   const { spent: launchTipSpent, tip: launchTip } = useLaunchTipClaim();
   const openCompose = (request: ComposeRequest, opener?: HTMLElement | null) => {
     composeOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    // The draft of a Send that was refused: that same dialog, which holds more than its draft does, unless the draft changed since.
+    const kept = request.draft ? composeAway.find((one) => one.refused !== null && one.sending.draft?.id === request.draft!.id) : null;
+    if (kept && kept.sending.draft!.updated_at === request.draft!.updated_at) return reopenCompose(kept.key, composeOpener.current);
+    if (kept) composeAway.take((one) => one === kept);
     setCompose(request);
+  };
+  /** A New message whose Send was refused, drawn again as it was (its toast's Reopen, or its row on the Drafts page). */
+  const reopenCompose = (key: number, opener?: HTMLElement | null) => {
+    const one = composeAway.reopen(key);
+    if (!one) return;
+    composeOpener.current = opener ?? (one.opener?.isConnected ? one.opener : null);
+    setCompose(one.request);
+  };
+  /** Send pressed: New message closes at once, and its toast says the rest (useAwayToasts). */
+  const composeSending = (request: ComposeRequest, sending: ComposeSending) => {
+    composeAway.leave(request, sending, composeOpener.current);
+    closeCompose(sending.draft ? draftNeighbour(sending.draft.id) : null);
   };
   // A New message pressed while its part is on its way is done again after a reload onto a new build (newBuild.ts).
   useEffect(() => {
@@ -2173,11 +2194,12 @@ function Inbox() {
     pendingFocus.current = { opener: composeOpener.current, next };
     composeOpener.current = null;
   };
-  const composeSent = (sent: ComposeSent) => {
+  /** `closed`: the dialog closed with its Send, so the person is somewhere else by now, maybe writing the next one. */
+  const composeSent = (sent: ComposeSent, closed: boolean) => {
     // A draft sent leaves the list now; focus goes to the next one.
     const next = sent.draftId ? draftNeighbour(sent.draftId) : null;
     if (sent.draftId) setDrafts((current) => current.filter((d) => d.id !== sent.draftId));
-    closeCompose(next);
+    if (!closed) closeCompose(next);
     // The list holds still, a thread open or none (a write never brings in what waits behind "N new"; approval
     // "inbox-list-view", R7), but the thread the person just started is their own action: it goes into Sent now
     // (held.ts addOwnThreads), the other rows sliding to make room, never behind "N new".
@@ -2193,7 +2215,8 @@ function Inbox() {
       setShown((current) => (current === null ? groups : addOwnThreads(current, groups, [sent.threadId])));
     });
     if (sent.draftId) void refreshDrafts();
-    if (!sent.coordinator) showToast(
+    // A New coordinator's chat opens instead (makeSentCoordinator), unless the person went elsewhere meanwhile.
+    if (!sent.coordinator || (sent.from && !stillAt(sent.from))) showToast(
       {
         icon: 'check',
         // A launch (New <agent> session) starts the agent; its thread's run line says the rest.
@@ -2225,9 +2248,9 @@ function Inbox() {
    * answer). Compose has closed; the toast says it starts when that machine is back, and Cancel takes it back while it
    * has not left (`POST /api/inbox/outbox/:key/cancel`) and puts its words back in Drafts.
    */
-  const composeHeld = (held: ComposeHeld) => {
+  const composeHeld = (held: ComposeHeld, closed: boolean) => {
     if (held.draftId) setDrafts((current) => current.filter((d) => d.id !== held.draftId));
-    closeCompose(held.draftId ? draftNeighbour(held.draftId) : null);
+    if (!closed) closeCompose(held.draftId ? draftNeighbour(held.draftId) : null);
     if (held.draftId) void refreshDrafts();
     const { toast: heldToast, ms } = heldLaunchToast(held, showToast, dismissToast, () => void refreshDrafts());
     showToast(heldToast, ms);
@@ -2270,6 +2293,7 @@ function Inbox() {
       }
     }
     setDrafts(draftThrownAway(draft.id));
+    composeAway.take((one) => one.sending.draft?.id === draft.id);
     // The row held focus (its delete button): the next row takes it.
     if (hadFocus) pendingFocus.current = { opener: null, next };
     void refreshDrafts();
@@ -2506,6 +2530,7 @@ function Inbox() {
     armToastTimer(ms);
   };
   const hiddenInList = useHiddenInList(afterWrite, showToast);
+  useAwayToasts({ gone: composeAway.gone, composing: compose !== null, toast, show: showToast, dismiss: dismissToast, onReopen: (key) => (dismissToast(), reopenCompose(key)) });
   /** A swipe in progress pauses the toast's timer; a spring-back resumes it (at least 1.5 s more, so it never vanishes on release). */
   const holdToast = useCallback((held: boolean) => {
     if (held) {
@@ -5854,9 +5879,17 @@ function Inbox() {
           else openCompose(action.kind === 'message' ? { session: action.target.session } : {}, searchOpener.current);
         }}
       />
-      {compose && (
+      {/* The open New message, and those closed with their Send on its way (drawn as nothing): each keeps its own instance. */}
+      {[...composeAway.gone.map((one) => ({ key: one.key, request: one.request, away: true })), ...(compose ? [{ key: composeAway.open, request: compose, away: false }] : [])].map(({ key, request, away }) => (
         <ComposeDialog
-          request={compose}
+          key={key}
+          request={request}
+          away={away}
+          onSending={(sending) => composeSending(request, sending)}
+          onRefused={(reason) => {
+            composeAway.refuse(key, reason);
+            void refreshDrafts();
+          }}
           phone={phone}
           current={composeCurrent}
           lastSent={lastSent}
@@ -5864,23 +5897,23 @@ function Inbox() {
           board={boardEnabled === true}
           localWindow={!!settings && (settings.via ?? 'local') === 'local'}
           launched={composeLaunched}
-          onHeld={composeHeld}
-          reviewPulls={compose.review ? reviewPulls : undefined}
+          onHeld={(held) => composeHeld(held, !!composeAway.take((one) => one.key === key))}
+          reviewPulls={request.review ? reviewPulls : undefined}
           reviewPullsRead={!pulls.reviews ? (pulls.error ? 'failed' : 'reading') : pulls.reviews.hosts.length > 0 && pulls.reviews.hosts.some((host) => host.error) ? 'failed' : 'read'}
           onOpenReviewThread={(id) => writeRoute({ page: 'inbox', reviews: reviewsScope(), project: null, thread: id })}
           launchTip={!tourOn && !launchTipSpent.current && launchTipDue(settings) ? launchTip : null}
           onJoined={composeJoined}
           onSent={(sent) => {
             rememberSent(sent.session);
-            composeSent(sent);
+            composeSent(sent, !!composeAway.take((one) => one.key === key));
             // Sent from an older machine's "Start an agent on <machine>": that machine's row says Asked, then Updated.
             const asked = machineAskCompose.current;
-            if (asked && asked.request === compose && sent.machine === asked.machine) {
+            if (asked && asked.request === request && sent.machine === asked.machine) {
               machineAskCompose.current = null;
               void inboxApi.machineUpdateAsked(asked.machine, sent.threadId, hostLabel(sent.host, sent.runtime)).catch(() => {});
             }
             // A New review opens beside the list, where it shows as Curating.
-            if (compose.review) {
+            if (request.review) {
               writeRoute({ page: 'inbox', reviews: reviewsScope(), project: null, thread: sent.threadId });
               pulls.reloadRows();
             }
@@ -5904,9 +5937,14 @@ function Inbox() {
             closeCompose(draftNeighbour(draft.id));
             void deleteDraft(draft, true);
           }}
-          onClose={() => closeCompose()}
+          onClose={() => {
+            // Closed with its Send already (Send later): its draft is gone, and there is no dialog to close.
+            const gone = composeAway.take((one) => one.key === key);
+            if (gone) setDrafts((current) => current.filter((d) => d.id !== gone.sending.draft?.id));
+            else closeCompose();
+          }}
         />
-      )}
+      ))}
       {decisionModeOn && decide && (
         <DecisionMode
           open={!decide.tucked}

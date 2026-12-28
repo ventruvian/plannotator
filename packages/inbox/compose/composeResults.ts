@@ -1,4 +1,5 @@
 import type { CoordinatorLinkedProject, InboxCoordinator } from '../../shared/inbox/coordinator-types';
+import type { Route } from '../app/route';
 import type { InboxAgentRuntime, InboxDraft } from '@plannotator/core/inbox-types';
 
 export interface ComposeSent {
@@ -21,6 +22,8 @@ export interface ComposeSent {
   coordinatorScope?: 'all' | 'ticked';
   /** The projects ticked on linked computers. */
   coordinatorLinked?: readonly CoordinatorLinkedProject[];
+  /** The dialog closed with its Send (composeAway.ts): where the person was then. A coordinator's chat opens only there. */
+  from?: Route;
 }
 
 export interface ComposeHeld {

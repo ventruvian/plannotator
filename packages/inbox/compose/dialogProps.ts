@@ -3,6 +3,7 @@ import type { InboxDraft } from '@plannotator/core/inbox-types';
 import type { InboxCoordinator } from '../../shared/inbox/coordinator-types';
 import type { DraftView } from '../api';
 import type { ReuseSource } from '../reuse';
+import type { ComposeSending } from './composeAway';
 import type { ComposeHeld, ComposeJoined, ComposeSent } from './composeResults';
 import type { ComposeCloneRequest, ComposeProjectRequest, LaunchHistory } from './model';
 import type { ReviewBoxPull, ReviewBoxRequest, ReviewPullsRead } from './reviewBox';
@@ -71,6 +72,16 @@ export interface ComposeDialogProps {
    * tour), and the taken name is only said.
    */
   onJoined?: (joined: ComposeJoined) => void;
+  /**
+   * Send pressed, everything in place and the words safe in a draft: the window closes the dialog while the Inbox
+   * answers (`away`, composeAway.ts), then takes `onSent`, `onHeld` or `onClose` as before, or `onRefused`. Absent (the
+   * tour), or the words could not be kept: the dialog stays open until the answer.
+   */
+  onSending?: (sending: ComposeSending) => void;
+  /** The Send of a dialog that closed did not go: why, in the dialog's own words. */
+  onRefused?: (reason: string) => void;
+  /** Closed with its Send (`onSending`): mounted with everything it holds, drawn as nothing. False again: reopened. */
+  away?: boolean;
   onSaved: (draft: DraftView) => void;
   onDeleted: (draft: DraftView) => void;
   onClose: () => void;

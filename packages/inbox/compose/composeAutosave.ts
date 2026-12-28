@@ -49,7 +49,7 @@ export function useComposeAutosave(options: ComposeAutosaveOptions) {
   const latest = useRef(options);
   latest.current = options;
   /** The steps queued or running (one at a time, in order). */
-  const flight = useRef<Promise<void>>(Promise.resolve());
+  const flight = useRef<Promise<unknown>>(Promise.resolve());
   const steps = useRef(0);
   /** The `updated_at` of the draft as this dialog's last save landed it (null: none, or deleted by this dialog). */
   const base = useRef<string | null>(options.opened);
@@ -75,25 +75,27 @@ export function useComposeAutosave(options: ComposeAutosaveOptions) {
   };
 
   /** Run `step` after the steps before it; at once when none is on its way (the page may be going: no wait). */
-  const queue = (step: () => Promise<void>) => {
+  const queue = (step: () => Promise<unknown>) => {
     const go = () => step().finally(() => (steps.current -= 1));
     flight.current = steps.current === 0 ? go() : flight.current.then(go);
     steps.current += 1;
   };
 
-  const saveOnce = async (keepalive: boolean, again = true): Promise<void> => {
+  /** True once the Inbox holds what is written. */
+  const saveOnce = async (keepalive: boolean, again = true): Promise<boolean> => {
     const now = latest.current;
     // What is written as this save runs (a step before it may have answered meanwhile), on what that step landed.
-    if (!now.keeps || refused.current || now.empty) return;
+    if (!now.keeps || refused.current || now.empty) return false;
     const body = now.input(base.current);
     try {
       landed((await apiPost<{ draft: DraftView }>(inboxUrl(`/drafts/${encodeURIComponent(now.id)}`), body, { keepalive })).draft);
+      return true;
     } catch (cause) {
       if (!(cause instanceof InboxApiError)) {
         unanswered.current = { words: body.body };
-        return;
+        return false;
       }
-      if (cause.code !== 'draft_conflict') return;
+      if (cause.code !== 'draft_conflict') return false;
       // Refused. An earlier save (or delete) of this dialog's that got no answer may have landed: then the draft is this
       // dialog's own, and these words are saved on it. Otherwise another window changed it.
       const mine = unanswered.current;
@@ -106,6 +108,7 @@ export function useComposeAutosave(options: ComposeAutosaveOptions) {
         }
       }
       refused.current = true;
+      return false;
     }
   };
 
@@ -171,8 +174,17 @@ export function useComposeAutosave(options: ComposeAutosaveOptions) {
 
   // Words not saved yet: the page's "Leave page?" asks.
   const guarded = options.keeps && options.unsaved && !options.empty;
-  useEffect(() => reportUnsentCompose(guarded), [guarded]);
-  useEffect(() => () => reportUnsentCompose(false), []);
+  useEffect(() => reportUnsentCompose(guarded, latest), [guarded]);
+  useEffect(() => () => reportUnsentCompose(false, latest), []);
+
+  /** No quiet save starts, and every one on its way is answered. */
+  const settle = async () => {
+    stopTimer();
+    for (let seen = flight.current; ; seen = flight.current) {
+      await seen;
+      if (seen === flight.current) break;
+    }
+  };
 
   return {
     /** A save of this dialog's landed (closing keeps the draft: "Draft saved"). */
@@ -187,12 +199,19 @@ export function useComposeAutosave(options: ComposeAutosaveOptions) {
     /** The dialog's own save landed, or it took the other window's draft: its saves go on that one. */
     landed,
     /** Before a Send or the dialog's own save: no quiet save starts, and every one on its way is answered. */
-    settle: async () => {
-      stopTimer();
-      for (let seen = flight.current; ; seen = flight.current) {
-        await seen;
-        if (seen === flight.current) break;
-      }
+    settle,
+    /**
+     * Before a Send that closes the dialog (composeAway.ts): what is written is on the Inbox as this dialog's draft
+     * (nothing written: nothing to keep). False when it could not be saved: the dialog stays until the Send's answer.
+     */
+    keep: async (): Promise<boolean> => {
+      await settle();
+      const now = latest.current;
+      if (now.empty || (base.current !== null && !now.unsaved)) return true;
+      let held = false;
+      queue(async () => (held = await saveOnce(false)));
+      await settle();
+      return held;
     },
   };
 }

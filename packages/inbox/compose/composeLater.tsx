@@ -6,7 +6,7 @@
 import type { ReactNode } from 'react';
 import { ReplyPlusMenu } from './ReplyPlusMenu';
 import { LaterBox, LaterSend } from './SendLater';
-import { laterArmedAt, laterSchedule } from '../data/later';
+import { laterArm, laterArmedAt, laterDisarm, laterSchedule } from '../data/later';
 
 const BOX = 'compose';
 
@@ -20,10 +20,21 @@ export function ComposePlus({ phone, onFiles }: { phone: boolean; onFiles: (file
 
 export const ComposeLaterSend = ({ phone, send }: { phone: boolean; send: ReactNode }) => <LaterSend box={BOX} send={send} phone={phone} />;
 
-/** Send pressed with a time picked: scheduled on the computer that starts it. True when it was. */
-export async function composeSendLater(input: object, machine: string | null): Promise<boolean> {
+/** The dialog closes with its Send (composeAway.ts): its time goes with it, so the next New message opens with none. */
+export function takeComposeLater(): string | null {
   const at = laterArmedAt(BOX);
+  laterDisarm(BOX);
+  return at;
+}
+
+/** Reopened after a refusal: the time it was to go at is picked again. */
+export const putBackComposeLater = (at: string) => laterArm(BOX, at);
+
+/** Send pressed with a time picked (`taken`: by `takeComposeLater`): scheduled on the computer that starts it. True when it was. */
+export async function composeSendLater(input: object, machine: string | null, taken: string | null = null): Promise<boolean> {
+  const at = taken ?? laterArmedAt(BOX);
   if (!at) return false;
   await laterSchedule('new', { machine }, { ...input }, at);
+  if (!taken) laterDisarm(BOX);
   return true;
 }

@@ -33,7 +33,7 @@ import { tildePath, whenTime } from '../format';
 import { Icon } from '../icons';
 import type { ComposeDialogProps } from './dialogProps';
 export type { ComposeDialogProps, ComposeRequest, ComposeTransport } from './dialogProps';
-import { AttachFilesButton, ComposeFileTiles, attachedAnnouncement, useComposeFiles, useFileDrop } from './ComposeFiles'; import { ComposeLaterSend, ComposePlus, composeSendLater } from './composeLater';
+import { AttachFilesButton, ComposeFileTiles, attachedAnnouncement, useComposeFiles, useFileDrop } from './ComposeFiles'; import { ComposeLaterSend, ComposePlus, composeSendLater, putBackComposeLater, takeComposeLater } from './composeLater';
 import { ToPicker } from './ToPicker';
 import { useSessionNames } from './sessionNames';
 import { ToSessionWords } from './ToSessionWords';
@@ -112,7 +112,7 @@ import {
   projectWithAgent,
   type MachineLaunchProject,
 } from './model';
-import { takeHeldKeys } from '../keyHold'; import { newUuid } from '../uuid';
+import { takeHeldKeys } from '../keyHold'; import { newUuid } from '../uuid'; import { readRoute } from '../app/route';
 import { handoffKeys, pullHandoffAskLine, pullHandoffMessage, pullHandoffThreadName, pullLaunchAsk } from '../pulls/model';
 import { forgetUnsentReview, keepUnsentReview, localReviewAsk, localReviewMessage,localReviewName, reviewBoxPullAsk, walkthroughMessage, reviewDefaultTo, reviewLinkListed, reviewLinkStack, reviewPickInReview, reviewToWithChanges, reviewWorkHere, unsentReview, type ReviewBoxPull, type ReviewKind, type ReviewSummary } from './reviewBox';
 import { ReviewRows } from './ReviewRows';
@@ -130,6 +130,10 @@ const REVIEW_LINK_PAUSE_MS = 300;
 
 export function ComposeDialog(props: ComposeDialogProps) {
   const { request, phone, lastSent, home, transport } = props, current = request.project ?? props.current;
+  // Closed with its Send on its way, or refused since (composeAway.ts): everything below is kept, and nothing is drawn.
+  const away = props.away === true;
+  /** Set as it closes: the time it was to go at, and that its Send has not been answered. */
+  const left = useRef<{ at: string | null; waits: boolean } | null>(null);
   // New review keeps no draft: its words are a few, and what it reviews is chosen again in a moment.
   const box = request.review ?? null;
   const keepsDrafts = (transport?.drafts ?? true) && !box; // New coordinator's words too, its chip kept with them.
@@ -246,7 +250,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const keptPaths = useRef(new Map<string, string>());
   // A typed folder has no project id, so no sessions read can look at its files (Trust and start is not offered for it).
   const trustPick = startPick && !startPick.folder ? startPick : null;
-  const { model: sessionsRead, load: loadHere } = useComposeSessions(true, transport?.sessions, trustPick && !trustPick.machine ? { agent: trustPick.agent, project: trustPick.projectId } : null);
+  const { model: sessionsRead, load: loadHere } = useComposeSessions(!away, transport?.sessions, trustPick && !trustPick.machine ? { agent: trustPick.agent, project: trustPick.projectId } : null);
   // An agent too old for Plannotator's plugin is offered in To with Start held (heldStart.ts), here and on each linked machine.
   const model = useHeldStarts(sessionsRead);
   const onlyProjects = pulls?.projects ?? (linkOnly && linkOnly.projects.length > 0 ? linkOnly.projects : null);
@@ -254,7 +258,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   // read. Not for New review or a pull request's message: those go to an agent on this computer, in their projects.
   const otherMachines = !transport && !box && !onlyProjects;
   // Linked machines, read through the forward: their running agents whether or not starting is on here, and what can start there.
-  const there = useHeldReads(useMachineLaunches(otherMachines || (!transport && !!model?.launch), trustPick?.machine ? { agent: trustPick.agent, project: trustPick.projectId, machine: trustPick.machine } : null));
+  const there = useHeldReads(useMachineLaunches(!away && (otherMachines || (!transport && !!model?.launch)), trustPick?.machine ? { agent: trustPick.agent, project: trustPick.projectId, machine: trustPick.machine } : null));
   const load = async () => {
     const machine = startPick?.machine ?? targetOn;
     await Promise.all([loadHere(), machine ? there.readOne(machine) : null]);
@@ -626,8 +630,10 @@ export function ComposeDialog(props: ComposeDialogProps) {
         dialog.setAttribute('open', '');
       }
     } else dialog.setAttribute('open', '');
+    const time = left.current?.at; // Reopened after a refusal: its time is picked again.
+    if (time) putBackComposeLater(time);
     // A plain New message starts on To (empty: the person picks first); a draft or "Message <host>" starts in the message.
-    if (!box && (opening.focus === 'to' || (phone && co.on)) && toRef.current) {
+    if (!box && !left.current && (opening.focus === 'to' || (phone && co.on)) && toRef.current) {
       toRef.current.focus();
       return;
     }
@@ -637,7 +643,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     text.focus();
     text.setSelectionRange(text.value.length, text.value.length);
     const held = takeHeldKeys(); if (held) setBody((was) => was + held);
-  }, []);
+  }, [away]);
 
   const requestClose = () => {
     if (trustInfoOpen) {
@@ -732,6 +738,8 @@ export function ComposeDialog(props: ComposeDialogProps) {
     setBusy('send');
     try {
       // A save on its way lands first: the Send takes the draft the Inbox holds (none once deleted), and none lands after.
+      // New message then closes as its Send goes (composeAway.ts): only once its words are safe in that draft.
+      const closes = !!props.onSending && keepsDrafts && !viaAssistant && (await autosave.keep());
       await autosave.settle();
       const draft = autosave.mayHold() ? { id: draftId.current } : null;
       // The skills the words reference go with the message as one block at its end, as New message's do (skills.ts).
@@ -784,8 +792,14 @@ export function ComposeDialog(props: ComposeDialogProps) {
         // Swarm: the other agents picked ride `tags` (never through the tour's or another machine's forward).
         ...(transport ? {} : swarm.send),
       };
+      const projectWords = start ? (startMachineName ? `${start.project.name} · ${startMachineName}` : start.project.name) : targetMachineName ? `${target!.project.name} · ${targetMachineName}` : target!.project.name;
+      const from = closes ? readRoute() : undefined;
+      if (closes) {
+        left.current = { at: takeComposeLater(), waits: true };
+        props.onSending!({ draft: draft && { id: draft.id, updated_at: autosave.base() ?? '' }, agent: hostLabel(start ? start.agent : target!.host, start ? undefined : target!.runtime), projectName: projectWords, launched: !!start, later: left.current.at !== null });
+      }
       // Another machine's project (remote launch) or running agent: through the forward, so that machine's Inbox takes it.
-      if (!transport && (await composeSendLater(input, machine))) return void (draft && void inboxApi.deleteDraft(draft.id).catch(() => {}), props.onClose()); // Send later: it starts at its time.
+      if (!transport && (await composeSendLater(input, machine, closes ? left.current!.at : null))) return void (draft && void inboxApi.deleteDraft(draft.id).catch(() => {}), props.onClose()); // Send later: it starts at its time.
       const result = transport ? await transport.startThread(input) : await inboxApi.startThread(input, machine);
       // Drafts stay on this computer (the forward drops `draft_id`): the one this was sent from is done here.
       if (machine && draft) void inboxApi.deleteDraft(draft.id).catch(() => {});
@@ -798,11 +812,11 @@ export function ComposeDialog(props: ComposeDialogProps) {
             session: launchId ? `launch:${launchId}` : '',
             host: start.agent as string,
             // Another machine's project reads as the list's row does: "infra · Mac mini".
-            projectName: startMachineName ? `${start.project.name} · ${startMachineName}` : start.project.name,
+            projectName: projectWords,
           }
-        : { session: target!.session, host: target!.host, projectName: targetMachineName ? `${target!.project.name} · ${targetMachineName}` : target!.project.name };
+        : { session: target!.session, host: target!.host, projectName: projectWords };
       if (box) forgetUnsentReview();
-      const sent: ComposeSent = { threadId: result.thread_id, session: sentTo.session, host: sentTo.host, ...(!start && target?.runtime ? { runtime: target.runtime } : {}), projectName: machine ? sentTo.projectName : (result.project?.name ?? sentTo.projectName), draftId: draft?.id ?? null, cardId: card?.id ?? null, pullKeys: pulls?.keys ?? null, pullAsk: boxPull ? reviewBoxPullAsk(box?.ask, body).kind : pulls ? pullLaunchAsk(body, pulls.ask_line) : null, ...(start ? { launched: true } : {}), ...(machine ? { machine } : {}), ...co.sent, madeCoordinator: result.coordinator ?? result.coordinator_error };
+      const sent: ComposeSent = { threadId: result.thread_id, session: sentTo.session, host: sentTo.host, ...(!start && target?.runtime ? { runtime: target.runtime } : {}), projectName: machine ? sentTo.projectName : (result.project?.name ?? sentTo.projectName), draftId: draft?.id ?? null, cardId: card?.id ?? null, pullKeys: pulls?.keys ?? null, pullAsk: boxPull ? reviewBoxPullAsk(box?.ask, body).kind : pulls ? pullLaunchAsk(body, pulls.ask_line) : null, ...(start ? { launched: true } : {}), ...(machine ? { machine } : {}), ...co.sent, madeCoordinator: result.coordinator ?? result.coordinator_error, ...(from ? { from } : {}) };
       for (const tell of [props.onSent, request.onSent, co.onSent, reviewWork.comments?.onSent]) tell?.(sent); // The review page's comments, only when they went (their own work).
     } catch (cause) {
       if (cause instanceof InboxHeldError && (start?.machine || targetOn) && props.onHeld) {
@@ -848,6 +862,13 @@ export function ComposeDialog(props: ComposeDialogProps) {
       setBusy(null);
     }
   };
+
+  // Closed with its Send, which did not go: the window says why, in the words above, and offers Reopen.
+  useEffect(() => {
+    if (!away || busy !== null || !left.current?.waits) return;
+    left.current.waits = false;
+    props.onRefused?.(error ?? nameError ?? 'The message was not sent. Send again to retry.');
+  }, [away, busy]);
 
   /**
    * "Send to that thread": the message, with its files, goes into the open thread that has the typed name, as a reply
@@ -1218,7 +1239,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       {startsIn.button('ib-cp-startlineb')}
     </div>
   );
-  useNoProjectSkills(); // No open thread's project skills while compose is open (data/skillScope.ts).
+  useNoProjectSkills(!away); // No open thread's project skills while compose is open (data/skillScope.ts).
   const { noSkills, openSkills } = usePhoneSkills(textRef, say);
 
   const toStart = startLaunch && canStart && startLaunch.projects.length > 0 ? { launch: startLaunch, current: start && !start.scratch ? { id: start.project.id, root: start.project.root } : current } : null;
@@ -1501,6 +1522,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     </>
   );
 
+  if (away) return null;
   return (
     <dialog
       ref={dialogRef}

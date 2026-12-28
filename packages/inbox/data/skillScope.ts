@@ -33,16 +33,17 @@ export function useSkillScope(threadId: string | null): void {
 
 let held = 0;
 
-/** New message and the compose dialog write to another agent: while one is open, no thread's project skills apply. */
-export function useNoProjectSkills(): void {
+/** New message and the compose dialog write to another agent: while one is open (`on`), no thread's project skills apply. */
+export function useNoProjectSkills(on = true): void {
   useEffect(() => {
+    if (!on) return;
     held += 1;
     if (scope) reloadSkillCatalog();
     return () => {
       held -= 1;
       if (scope) reloadSkillCatalog();
     };
-  }, []);
+  }, [on]);
 }
 
 function asEntries(raw: unknown): SkillCatalogEntry[] {

@@ -136,7 +136,8 @@ export async function laterSchedule(kind: 'reply' | 'new', target: { messageId?:
     throw cause;
   });
   if (kind === 'new') for (const listener of ownNew) listener(later.id);
-  laterDisarm(kind === 'new' ? 'compose' : (target.threadId ?? later.thread_id ?? ''));
+  // New message's own time is its dialog's to take back (compose/composeLater.tsx): the next one may be open by now.
+  if (kind === 'reply') laterDisarm(target.threadId ?? later.thread_id ?? '');
   await laterRefresh(target.threadId && machineOf(target.threadId) ? target.threadId : null);
   return later;
 }

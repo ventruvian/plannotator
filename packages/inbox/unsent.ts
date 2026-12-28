@@ -33,11 +33,13 @@ export function replyBeingWritten(): boolean {
 /**
  * A New message holds words its draft does not hold yet (compose/composeAutosave.ts, which saves them after a pause in
  * typing and as the page goes): the page's "Leave page?" asks meanwhile. A restart and the stale page's Reload save
- * the dialog's draft themselves first (its reload flush), so `unsentReply` leaves it out.
+ * the dialog's draft themselves first (its reload flush), so `unsentReply` leaves it out. By dialog (`by`): one that
+ * closed with its Send on its way (compose/composeAway.ts) never answers for the next one's words.
  */
-let composing = false;
-export function reportUnsentCompose(unsaved: boolean): void {
-  composing = unsaved;
+const composing = new Set<object>();
+export function reportUnsentCompose(unsaved: boolean, by: object = defaultPane): void {
+  if (unsaved) composing.add(by);
+  else composing.delete(by);
   syncBeforeUnload();
 }
 
@@ -57,13 +59,13 @@ export function unsentReply(): { subject: string } | null {
 let leavingOnPurpose = false;
 let listening = false;
 const onBeforeUnload = (event: BeforeUnloadEvent) => {
-  if (leavingOnPurpose || (!unsentReply() && !composing)) return;
+  if (leavingOnPurpose || (!unsentReply() && composing.size === 0)) return;
   event.preventDefault();
   event.returnValue = '';
 };
 function syncBeforeUnload(): void {
   if (typeof window === 'undefined') return;
-  const want = unsentReply() !== null || composing;
+  const want = unsentReply() !== null || composing.size > 0;
   if (want === listening) return;
   listening = want;
   if (want) window.addEventListener('beforeunload', onBeforeUnload);

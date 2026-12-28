@@ -82,7 +82,7 @@ export function useCoordinatorCompose(asked: boolean | undefined, keptOnDraft = 
     refusal: (machine: string | null, session?: string | null) => (pressed ? coordinatorSendRefusal(machine, session ?? null, live) : null),
     starts: <L extends { projects: readonly object[] }>(launch: L | undefined) => localStartsOf(launch, pressed),
     onSent: (sent: ComposeSent) => {
-      if (fromDraft && sent.coordinator) void makeSentCoordinator(sent.threadId, composerToast, sent.coordinatorScope, sent.coordinatorLinked, sent.madeCoordinator);
+      if (fromDraft && sent.coordinator) void makeSentCoordinator(sent.threadId, composerToast, sent.coordinatorScope, sent.coordinatorLinked, sent.madeCoordinator, sent.from);
     },
     /** The folder menu's ticks while the chip is pressed and To starts on this computer; `setStart`: the one it sits in moved. */
     menu: (start: { project: LaunchProject; machine: string | null; create?: unknown; clone?: unknown }, offered: readonly LaunchProject[], setStart: (project: LaunchProject) => void) => {
