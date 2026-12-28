@@ -409,6 +409,19 @@ describe("a scratch folder", () => {
     world.nothingHappened();
   });
 
+  test("an agent the words name that is not running: refused by name before the folder is made", async () => {
+    const world = await setup();
+    const press = () =>
+      fetch(`${world.base}/api/inbox/messages`, {
+        method: "POST",
+        headers: world.window,
+        body: JSON.stringify({ ...world.sendBody({ scratch: true, trust: { folder: world.folder, facts: HOOKS.facts } }), body: "Ask @Porter", tags: [{ session: "ses_gone", label: "Porter" }] }),
+      });
+    for (const response of [await press(), await press()]) expect(await response.json()).toMatchObject({ code: "session_not_live", error: expect.stringContaining("Porter is not running any more") });
+    expect(scratchDirs(world)).toEqual([]);
+    expect(world.store.listProjects()).toHaveLength(1);
+  });
+
   test("the guard does not depend on the form: a scratch press from a bare call is refused", async () => {
     const world = await setup();
     const response = await fetch(`${world.base}/api/inbox/messages`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(world.sendBody({ scratch: true, trust: { folder: world.folder, facts: [] } })) });

@@ -188,6 +188,10 @@ describe("the tag, recorded on the thread's computer", () => {
     // Tagged plainly, it goes out all the same, as one that is not woken.
     expect(far.targets([{ session: "ses_gone", machine: LAPTOP, host: "pi", label: "Pi" }], local, true)).toEqual([{ host: "pi", session: "ses_gone", label: "Pi", wakes: false, ended: true, machine: LAPTOP }]);
     expect(() => far.targets([{ session: "ses_old", machine: LAPTOP }], local)).toThrow(expect.objectContaining({ code: "tag_needs_update" }));
+    // Its whole computer is on an older Plannotator: that is what is said, never that the agent ended. A reply's plain tag goes out as before.
+    const older = studio([peer(LAPTOP, agentsAnswer([laptopAgent]), ["agent-read"]).link]).far;
+    expect(() => older.targets([{ session: FAR, machine: LAPTOP, label: "Porter" }], local)).toThrow(expect.objectContaining({ code: "tag_needs_update", message: expect.stringContaining("older Plannotator") }));
+    expect(older.targets([{ session: FAR, machine: LAPTOP, label: "Porter" }], local, true)).toEqual([expect.objectContaining({ session: FAR, wakes: false })]);
     // A tag naming this computer itself is this computer's.
     const seen: unknown[] = [];
     far.targets([{ session: "ses_here", machine: STUDIO }], (value) => (seen.push(value), []));

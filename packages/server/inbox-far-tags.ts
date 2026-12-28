@@ -180,6 +180,8 @@ export function createInboxFarTags(deps: FarTagsDeps) {
     // None kept, or not readable.
   }
 
+  /** A linked computer whose Plannotator is known to be too old to be tagged on. */
+  const older = (peer: PeerLink) => peer.state === "needs_update" || (peer.state !== "revoked" && !!peer.list && !peer.list.marks.includes(TAG_ACROSS_MARK));
   const takes = (peer: PeerLink) => peer.state !== "revoked" && peer.state !== "needs_update" && !!peer.list?.marks.includes(TAG_ACROSS_MARK);
 
   const readAgents = (peer: PeerLink): Promise<void> => {
@@ -299,6 +301,8 @@ export function createInboxFarTags(deps: FarTagsDeps) {
       if (!row) {
         const host = typeof item.host === "string" ? item.host : null;
         if (keepEnded && isPlainTag(item)) far.push({ host, session: String(session), ...label, wakes: false, ...(peer?.state === "online" ? { ended: true } : {}), machine });
+        // Its whole computer takes no tag from here: the agent may well be running.
+        else if (peer && older(peer)) old.push(String(session));
         else {
           missing.push(String(session));
           missingNames.push(label.label?.trim() || (host ? inboxHostName(host) : "The agent you tagged"));

@@ -29,10 +29,10 @@ test("Send later's Cancel gives back the words, the mention and the agents the w
   expect(draft).toMatchObject({ body: WORDS, mentions: [MENTION], tags: [{ session: "ses_codex", label: "Codex" }] });
 });
 
-test("a held Send that could not go keeps the words and the mention in Drafts", () => {
-  const entry = { route: "messages", body: { body: SENT } } as unknown as OutboxEntry;
+test("a held Send that could not go keeps the words, the mention and the agents the words name in Drafts", () => {
+  const entry = { route: "messages", body: { body: SENT, tags: [{ host: "codex", session: "ses_codex", label: "Codex" }, { host: "pi", session: "ses_pi" }] } } as unknown as OutboxEntry;
   keepUnsentInDrafts(dir, entry, "2026-12-28T04:00:00.000Z");
-  expect(listInboxDrafts(dir).find((draft) => draft.updated_at === "2026-12-28T04:00:00.000Z")).toMatchObject({ body: WORDS, mentions: [MENTION] });
+  expect(listInboxDrafts(dir).find((draft) => draft.updated_at === "2026-12-28T04:00:00.000Z")).toMatchObject({ body: WORDS, mentions: [MENTION], tags: [{ session: "ses_codex", label: "Codex" }] });
 });
 
 test("Send later's Cancel of a reply gives back the words and the mention, before the words typed since", () => {

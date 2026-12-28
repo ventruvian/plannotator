@@ -275,6 +275,13 @@ export function createInboxCompose(options: {
       // From a linked machine (remote launch), the words that machine's window shows: say whose switch it is.
       throw new InboxError("launch_off", from ? "Starting agents is off on that computer. Turn it on in its Settings → Agents." : "Starting agents from the Inbox is off. Turn it on in Settings → Agents.");
     }
+    // New message's other agents: checked before anything is written, a launch's folder included. While Swarm is off, only those the words name.
+    const others = body.tags ?? null;
+    if (others !== null && !options.otherAgents) throw new InboxError("validation_error", "tags: not taken in a New message.", { field: "tags" });
+    if (Array.isArray(others) && !options.otherAgents!.unnamed() && standingReplyDraftTags(String(body.body ?? ""), others).length < others.length) {
+      throw new InboxError("validation_error", "tags: while Swarm is off, a New message takes only the agents its words name: each with a `label`, and `@label` in `body`.", { field: "tags" });
+    }
+    const named = others === null ? [] : await options.otherAgents!.resolve(others);
     // A scratch launch makes its folder here, named from the thread's name (`abandon` removes it if no thread is written).
     const prepared = launchTarget
       ? await options.launch!.prepare(launchTarget, {
@@ -299,13 +306,7 @@ export function createInboxCompose(options: {
     if (!target) {
       throw new InboxError("session_not_live", "That session is not live any more: nothing was sent. Pick a live session, or save it as a draft.");
     }
-    // New message's other agents: checked before anything is written. While Swarm is off, only those the words name.
-    const others = body.tags ?? null;
-    if (others !== null && !options.otherAgents) throw new InboxError("validation_error", "tags: not taken in a New message.", { field: "tags" });
-    if (Array.isArray(others) && !options.otherAgents!.unnamed() && standingReplyDraftTags(String(body.body ?? ""), others).length < others.length) {
-      throw new InboxError("validation_error", "tags: while Swarm is off, a New message takes only the agents its words name: each with a `label`, and `@label` in `body`.", { field: "tags" });
-    }
-    const picks = others === null ? [] : (await options.otherAgents!.resolve(others)).filter((tag) => tag.session !== target.session);
+    const picks = named.filter((tag) => tag.session !== target.session);
     const root = placeOf(target.root, target.session, store.lastThreadsBySession());
     if (root === null) throw new InboxError("session_not_live", "That session has not said where it works yet; try again in a moment.");
     const project = prepared ? prepared.project : ownProject ? ownProject : target.root !== null ? await options.resolveProject(root) : store.projectByRoot(root);
