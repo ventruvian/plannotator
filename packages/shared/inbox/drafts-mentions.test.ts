@@ -44,3 +44,10 @@ test("a save that says nothing of mentions (a window from before them) keeps the
   saveInboxDraft(dir, id, { body: "Please read Retry worker first", base: first.updated_at }, AT);
   expect(readInboxDraft(dir, id)).toMatchObject({ mentions: [{ ...mention, at: 12 }] });
 });
+
+test("a draft whose Send names two hundred agents is kept: the words are never refused for them", () => {
+  const id = "drf_01ARZ3NDEKTSV4RRFFQ69G5FT6";
+  const send = { key: "k1", to: ["ses-claude", "ask", ...Array.from({ length: 200 }, () => crypto.randomUUID())].join(" ") };
+  saveInboxDraft(dir, id, { body: "Split the export", send }, AT);
+  expect(readInboxDraft(dir, id)).toMatchObject({ body: "Split the export", send });
+});

@@ -41,6 +41,8 @@ let running: ReturnType<typeof live>[] = [];
 let canStart = false;
 /** Answers to the next Send and draft save. */
 let refuseSend = false;
+/** Sends go out and nothing answers. */
+let loseSends = false;
 /** A linked computer, and whether its agents have been read. */
 const LAPTOP = 'ibx_01ARZ3NDEKTSV4RRFFQ69G5FAW';
 let linked: { marks: string[]; answers: boolean } | null = null;
@@ -54,6 +56,7 @@ beforeEach(() => {
   posts = [];
   canStart = false;
   refuseSend = false;
+  loseSends = false;
   linked = null;
   goneThere = null;
   running = [live('ses_claude', 'claude-code'), live('ses_codex', 'codex'), live('ses_pi', 'pi')];
@@ -63,6 +66,7 @@ beforeEach(() => {
     if (init?.method === 'POST') {
       const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
       posts.push({ path, body });
+      if (path.endsWith('/messages') && loseSends) throw new TypeError('Load failed');
       if (path === `/api/inbox/m/${LAPTOP}/messages` && !linked!.marks.length) return Response.json({ code: 'validation_error', error: 'tags: not taken in a New message.', field: 'tags' }, { status: 422 });
       if (path === `/api/inbox/m/${LAPTOP}/messages` && goneThere) return Response.json({ code: goneThere, error: 'Nothing was sent.' }, { status: 409 });
       if (path === '/api/inbox/messages' && refuseSend) return Response.json({ error: 'server_error', message: 'No answer.' }, { status: 500 });
@@ -764,20 +768,100 @@ test.skipIf(!hasDom)("a Send whose answer was lost, pressed again after To's age
   expect(await send()).toEqual(first);
 });
 
-test.skipIf(!hasDom).each(['session_not_live', 'tag_needs_update'])('a Send refused by name (%s), pressed again: its own key, since the outbox answers the refused one with the refusal for good', async (code) => {
+/** The page reloaded, and the draft its Inbox holds opened: saved once it names a Send none of `before` was. */
+async function reloaded(before: unknown[] = []) {
+  const saved = () => posts.filter((p) => p.path.includes('/drafts/')).at(-1)?.body as Partial<DraftView> | undefined;
+  await until(() => !!saved()?.send && !before.includes(saved()!.send!.key), 'the draft saved');
+  const draft = draftOf(saved()!.body!, saved());
+  act(() => root?.unmount());
+  host?.remove();
+  resetMachineLaunchesForTests();
+  posts = [];
+  await open({ draft });
+  await until(() => inTo().includes('Claude Code') || inTo().includes('Porter'), 'To');
+}
+
+/** Claude Code in To, Codex and the Laptop's Porter named, sent as `mode`; no answer came, and the page reloaded. */
+async function lostNaming(mode: 'ask' | 'add', reads: () => void = () => {}) {
+  link();
+  await open({ session: 'ses_claude' });
+  await tag('Ask ', 'co', 'ses_codex');
+  await tag(`${words().value}and `, 'por', 'ses_far');
+  await until(() => says()?.includes('Codex and Porter') === true, 'both on the line');
+  if (mode === 'add') instead('add');
+  loseSends = true;
+  const first = await send();
+  loseSends = false;
+  reads();
+  await reloaded();
+  return first.idempotency_key as string;
+}
+
+test.skipIf(!hasDom)('its answer lost and the page reloaded, a draft that names agents is the same Send, whatever their lists say by then', async () => {
+  const key = await lostNaming('ask', () => {
+    // Another order, another name, and a computer that has not answered yet.
+    running = [live('ses_pi', 'pi'), live('ses_codex', 'codex', 'Refund export'), live('ses_claude', 'claude-code')];
+    linked!.answers = false;
+  });
+  expect(await send()).toMatchObject({ idempotency_key: key, tags: expect.arrayContaining([CODEX, { session: 'ses_far', label: 'Porter' }]) });
+});
+
+test.skipIf(!hasDom).each([
+  ['added, and added again', 'add', () => instead('add'), true],
+  ['added, and asked now', 'add', () => {}, false],
+  ['asked, and added now', 'ask', () => instead('add'), false],
+  ['asked, and Pi in To now', 'ask', () => choose('[data-compose-to]', 'ses_pi'), false],
+] as const)('its answer lost and the page reloaded, a draft whose agents were %s: whether it is the same Send', async (_, mode, change, same) => {
+  const key = await lostNaming(mode);
+  await until(() => line() === 'ask' && says()?.includes('Codex and Porter') === true, 'both on the line');
+  await change();
+  const again = await send();
+  expect(again.idempotency_key === key).toBe(same);
+});
+
+test.skipIf(!hasDom)('its answer lost and the page reloaded, the name given to another agent called the same is another Send', async () => {
+  await open({ session: 'ses_claude' });
+  await tag('Ask ', 'co', 'ses_codex');
+  await until(() => line() === 'ask', 'the line');
+  loseSends = true;
+  const first = await send();
+  loseSends = false;
+  running = [live('ses_claude', 'claude-code'), live('ses_new', 'codex')];
+  await reloaded();
+  await type('Ask ');
+  await tag('Ask ', 'co', 'ses_new');
+  await until(() => line() === 'ask', 'the line');
+  const again = await send();
+  expect(again.body).toBe(first.body as string);
+  expect(again.idempotency_key).not.toBe(first.idempotency_key as string);
+});
+
+test.skipIf(!hasDom).each(['session_not_live', 'tag_needs_update'])('a Send refused by name (%s), pressed again, and from its draft after a reload: its own key, since the outbox answers the refused one with the refusal for good', async (code) => {
   link();
   await open({ draft: draftOf('Ask @Codex about the refunds', { to: null, tags: [{ session: 'ses_codex', label: 'Codex' }] }) });
   await chooseOn(LAPTOP, 'ses_far');
   click(document.querySelector('[data-compose-session="ses_far"]'));
   await until(() => inTo().includes('Porter'), 'Porter in To');
   goneThere = code;
+  // A pause in typing saved it: the Send goes under the key its draft holds.
+  const saved = () => (posts.filter((p) => p.path.includes('/drafts/')).at(-1)?.body as Partial<DraftView> | undefined)?.send?.key;
+  await until(() => saved() !== undefined, 'the draft saved');
+  const held = saved()!;
   const there = () => posts.filter((p) => p.path === `/api/inbox/m/${LAPTOP}/messages`).map((p) => p.body.idempotency_key);
   click(inDialog('[data-compose-send]'));
   await until(() => inDialog('[data-compose-error]') !== null, 'the refusal');
-  goneThere = null;
+  await until(() => inDialog('[data-compose-send]:not([disabled])') !== null, 'Send again');
   click(inDialog('[data-compose-send]'));
   await until(() => there().length === 2, 'the second Send');
-  expect(there()[1]).not.toBe(there()[0] as string);
+  const refused = there();
+  expect(refused[0]).toBe(held);
+  expect(refused[1]).not.toBe(held);
+  await until(() => inDialog('[data-compose-send]:not([disabled])') !== null, 'refused again');
+  goneThere = null;
+  await reloaded(refused);
+  click(inDialog('[data-compose-send]'));
+  await until(() => there().length === 1, 'the Send after the reload');
+  expect(refused).not.toContain(there()[0]);
 });
 
 test.skipIf(!hasDom)('an agent taken out of a reopened draft stays out when another one is named what it was', async () => {
