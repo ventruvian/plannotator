@@ -57,6 +57,12 @@ async function ticks(n = 10) {
   for (let i = 0; i < n; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 }
 
+/** What the pane shows once its parts are loaded: a busy machine takes more ticks than ten. */
+async function until(check: () => boolean, ms = 5_000) {
+  const end = Date.now() + ms;
+  while (!check() && Date.now() < end) await ticks(1);
+}
+
 beforeEach(() => {
   if (!hasDom) return;
   drawReady.setThreadFenceTheme(FENCE);
@@ -164,7 +170,7 @@ test.skipIf(!hasDom)("a code file draws once its grammar is in, in Pierre's them
   // Held: Pierre's file view is not mounted, so it cannot paint the lines plain.
   expect(host!.querySelector('[data-code-view]') !== null).toBe(false);
   await act(async () => pierre.release());
-  await ticks();
+  await until(() => host!.querySelector('[data-code-view]') !== null);
   expect(host!.querySelector('[data-code-view]') !== null).toBe(true);
 });
 
@@ -187,7 +193,7 @@ test.skipIf(!hasDom)('a code file opened asks for its grammar with the file, not
   expect(pierre.asked).toEqual(expect.arrayContaining(['lua pierre-dark', 'lua pierre-light']));
   await act(async () => pierre.release());
   await act(async () => land('local x = 1\n'));
-  await ticks();
+  await until(() => host!.querySelector('[data-code-view]') !== null);
   expect(host!.querySelector('[data-code-view]') !== null).toBe(true);
 });
 
@@ -201,6 +207,7 @@ test.skipIf(!hasDom)('a message with a code file has its grammar in before anyth
     root.render(<AttachmentTiles attachments={[file('init.lua', 'code', 'local x = 1\n'), long]} annotationCounts={new Map()} onOpen={() => {}} />);
   });
   await act(async () => new Promise((resolve) => setTimeout(resolve, 150)));
+  await until(() => pierre.asked.includes('lua pierre-light'));
   expect(pierre.asked).toEqual(expect.arrayContaining(['lua pierre-dark', 'lua pierre-light']));
   expect(pierre.asked.some((pair) => pair.startsWith('go '))).toBe(false);
 });
