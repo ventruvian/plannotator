@@ -1,0 +1,194 @@
+/**
+ * New message holds the threads its words mention, by its draft's id (a reply holds them by its thread's). What
+ * regresses: a reopened draft's Send gives the agent the bare title, so it can't find the thread; an autosave after an
+ * edit drops the mention, or keeps it at its old place (then it no longer stands in the words, and is dropped by the
+ * Inbox); and an agent on another computer is told to read a thread that computer cannot reach.
+ *
+ * The real ComposeDialog over its `transport` seam (no Inbox server), the window's draft saves answered by a stubbed
+ * fetch. DOM-gated: runs under DOM_TESTS=1 (happy-dom), from tests/dom-test-list.txt.
+ */
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { INBOX_THREAD_MENTION_WORDS } from '@plannotator/core/inbox-thread-mention';
+import type { DraftView, StartThreadInput } from './api';
+
+const hasDom = typeof document !== 'undefined';
+const { ComposeDialog } = (hasDom ? await import('./compose/ComposeDialog') : {}) as typeof import('./compose/ComposeDialog');
+const { resetReplyMentionsForTests, mentionsFor } = (hasDom ? await import('./threadMentions') : {}) as typeof import('./threadMentions');
+const { resetMachineRoutes, setSelfMachine } = (hasDom ? await import('./inboxUrl') : {}) as typeof import('./inboxUrl');
+const catalog = (hasDom ? await import('@plannotator/ui/utils/skillCatalog') : {}) as typeof import('@plannotator/ui/utils/skillCatalog');
+
+const ROOT = '/Users/me/work/ledger';
+const DRAFT = 'drf_01JD5DRAFT0000000000000000';
+const THREAD = 'msg_01JD5RATE00000000000000000';
+const SELF = 'ibx_01JD5SE1F00000000000000000';
+const FAR = 'ibx_01JD5FAR000000000000000000';
+const MENTION = { thread_id: THREAD, title: 'Rate limit', label: 'Rate limit', at: 5 };
+
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+let savedFetch: typeof fetch;
+let saves: Record<string, unknown>[];
+let sent: StartThreadInput[];
+let closed: number;
+
+beforeEach(() => {
+  if (!hasDom) return;
+  saves = [];
+  sent = [];
+  closed = 0;
+  setSelfMachine(SELF);
+  savedFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (/\/drafts\/[^/?]+$/.test(url) && init?.method === 'POST') {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      saves.push(body);
+      return Response.json({ draft: { ...draftOf(String(body.body)), ...body, updated_at: new Date(Date.UTC(2026, 11, 28, 3, 0, saves.length)).toISOString() } });
+    }
+    return new Response('{}', { status: 404 });
+  }) as unknown as typeof fetch;
+  catalog.resetSkillCatalogCache();
+  catalog.setSkillCatalogTransport(async () => []);
+});
+
+afterEach(() => {
+  if (!hasDom) return;
+  act(() => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+  globalThis.fetch = savedFetch;
+  catalog.resetSkillCatalogTransport();
+  catalog.resetSkillCatalogCache();
+  resetReplyMentionsForTests();
+  resetMachineRoutes();
+});
+
+const draftOf = (body: string, over: Partial<DraftView> = {}): DraftView =>
+  ({
+    v: 1,
+    id: DRAFT,
+    created_at: '2026-12-28T02:00:00.000Z',
+    updated_at: '2026-12-28T02:00:00.000Z',
+    body,
+    to: { host: 'claude-code', session: 'ses_1', project_root: ROOT, project_name: 'ledger', started_at: null },
+    project: { id: 'p1', root: ROOT, name: 'ledger' },
+    files: [],
+    status: 'live',
+    ...over,
+  }) as DraftView;
+
+const dialog = () => document.querySelector('dialog[data-compose]') as HTMLDialogElement | null;
+const field = () => dialog()!.querySelector<HTMLTextAreaElement>('[data-compose-text] textarea')!;
+
+async function until(check: () => boolean, what: string, ms = 3000) {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+    });
+  }
+}
+
+async function open(draft: DraftView) {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  act(() => {
+    root = createRoot(host!);
+    root.render(
+      <ComposeDialog
+        request={{ draft }}
+        phone={false}
+        current={{ id: 'p1', root: ROOT, name: 'ledger' }}
+        lastSent={null}
+        home="/Users/me"
+        onSent={() => {}}
+        onSaved={() => {}}
+        onDeleted={() => {}}
+        onClose={() => (closed += 1)}
+        transport={{
+          sessions: async () => ({
+            serverSession: 's',
+            home: '/Users/me',
+            projects: [
+              {
+                project: { id: 'p1', name: 'ledger', root: ROOT },
+                sessions: [{ session: 'ses_1', host: 'claude-code', started_at: new Date(Date.now() - 60_000).toISOString(), last_seen_at: new Date().toISOString(), busy: false, idle_since: null, last_thread: null }],
+              },
+            ],
+          }),
+          startThread: async (input: StartThreadInput) => {
+            sent.push(input);
+            return { thread_id: 't1' };
+          },
+          drafts: true,
+          uploads: false,
+        }}
+      />,
+    );
+  });
+  await until(() => dialog()?.querySelector('button[data-compose-to]:not([data-loading])') != null, 'To');
+}
+
+async function type(value: string) {
+  const el = field();
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+  await act(async () => {
+    el.focus();
+    setter.call(el, value);
+    el.selectionStart = el.selectionEnd = value.length;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+const pressSend = () =>
+  act(async () => {
+    dialog()!.querySelector<HTMLButtonElement>('[data-compose-send]')!.click();
+  });
+
+test.skipIf(!hasDom)("a reopened draft's Send tells the agent which thread its words mean; its name stays the person's words", async () => {
+  await open(draftOf('Read Rate limit, then start.', { mentions: [MENTION] }));
+  await pressSend();
+  await until(() => sent.length === 1, 'the Send');
+  expect(sent[0]!.body).toContain(`Read ${INBOX_THREAD_MENTION_WORDS.inline(1, THREAD)}, then start.`);
+  expect(sent[0]!.body).toContain(INBOX_THREAD_MENTION_WORDS.read(THREAD));
+  // The name it suggests comes from the person's words, never from the reference.
+  expect(sent[0]!.thread_name).toBeTruthy();
+  expect(sent[0]!.thread_name).not.toContain('thread 1');
+});
+
+test.skipIf(!hasDom)('/ship at the head of the words leaves the mention standing', async () => {
+  await open(draftOf('/ship Read Rate limit, then start. ', { mentions: [{ ...MENTION, at: 11 }] }));
+  await pressSend();
+  await until(() => sent.length === 1, 'the Send');
+  expect(sent[0]).toMatchObject({ ship_it: true });
+  expect(sent[0]!.body.startsWith(`Read ${INBOX_THREAD_MENTION_WORDS.inline(1, THREAD)}`)).toBe(true);
+});
+
+test.skipIf(!hasDom)('typed on, the draft keeps the mention where its words stand now; its words taken out, it keeps none', async () => {
+  await open(draftOf('Read Rate limit', { mentions: [MENTION] }));
+  await type('First read Rate limit');
+  await until(() => saves.length === 1, 'the save', 2500);
+  expect(saves[0]).toMatchObject({ body: 'First read Rate limit', mentions: [{ ...MENTION, at: 11 }] });
+  await type('First read the code');
+  await until(() => saves.length === 2, 'the second save', 2500);
+  expect(saves[1]!.mentions).toEqual([]);
+});
+
+test.skipIf(!hasDom)('a thread on a computer this one is not linked to: the agent is told it has the title only', async () => {
+  await open(draftOf('Read Rate limit', { mentions: [{ ...MENTION, machine: FAR }] }));
+  await pressSend();
+  await until(() => sent.length === 1, 'the Send');
+  expect(sent[0]!.body).toContain(INBOX_THREAD_MENTION_WORDS.unreadable);
+});
+
+test.skipIf(!hasDom)('closed, the dialog leaves nothing behind: a later message has no mention of its own', async () => {
+  await open(draftOf('Read Rate limit', { mentions: [MENTION] }));
+  expect(mentionsFor(DRAFT, 'Read Rate limit')).toHaveLength(1);
+  act(() => root?.unmount());
+  root = null;
+  expect(mentionsFor(DRAFT, 'Read Rate limit')).toHaveLength(0);
+});

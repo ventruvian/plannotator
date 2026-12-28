@@ -121,6 +121,7 @@ import { reviewNothingToOpen, reviewOpenOf, reviewToIn, reviewWithAgentFor } fro
 import { FolderMissingNote } from './FolderMissingNote'; import { LaunchTipCard } from './LaunchTipCard';
 import { LAUNCH_TIP_SAID, LAUNCH_TIP_TIMES, launchTipPlace, launchTipPlainOpen, type LaunchTipPlace } from './launchTip';
 import { useComposeAutosave } from './composeAutosave';
+import { useComposeMentions } from './useComposeMentions';
 import { useComposeCaretMenu } from './composeCaretMenu';
 import { isImeCompositionKey } from '@plannotator/ui/utils/commentSubmitKey';
 import { useImeCancelHold } from '../shortcuts/imeCancelHold';
@@ -600,19 +601,21 @@ export function ComposeDialog(props: ComposeDialogProps) {
     keptAny.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!box, body, nameState, reviewKind, reviewPick, reviewLink, linkChosen]);
+  const draftId = useRef(request.draft?.id ?? inboxId('drf'));
+  // The threads its words mention, for the computer To's agent is on.
+  const mentions = useComposeMentions(draftId.current, draft, body, { machine: (start ? start.machine : targetOn) ?? null });
   useEffect(() => {
     sendKey.current = newUuid();
-  }, [body, chosen, start?.agent, start?.project.id, start?.machine, threadName, nameState.edited ? '' : suggested, uploadIds.join(','), boardChip && boardRequest, reviewKind, reviewChanges, boxPull?.id]);
-  const draftId = useRef(request.draft?.id ?? inboxId('drf'));
+  }, [body, mentions.key, chosen, start?.agent, start?.project.id, start?.machine, threadName, nameState.edited ? '' : suggested, uploadIds.join(','), boardChip && boardRequest, reviewKind, reviewChanges, boxPull?.id]);
   const imeHold = useImeCancelHold();
 
   // Nothing written: no words, no files, no typed thread name. An empty compose is never kept as a draft.
   const empty = body.trim() === '' && files.files.length === 0 && threadName.trim() === '';
   const saved = draftSnapshot(draft);
   const offersAssistant = !box && !card && !pulls && !transport && !co.on, viaAssistant = useAssistantTo(request.draft?.to) && offersAssistant; // A plain New message only: others' Sends carry more.
-  const dirty = isDirty({ body, session: viaAssistant ? ASSISTANT_DRAFT_TO.session : chosen, files: uploadIds, threadName, board: boardRequest, startIn: startsIn.kept, coordinator: co.kept }, saved, draft !== null) || files.uploading;
+  const dirty = isDirty({ body, session: viaAssistant ? ASSISTANT_DRAFT_TO.session : chosen, files: uploadIds, threadName, board: boardRequest, startIn: startsIn.kept, coordinator: co.kept, mentions: mentions.key }, saved, draft !== null) || files.uploading;
   // A draft from the first key: saved after a pause in typing, and as the page hides or goes (composeAutosave.ts).
-  const autosave = useComposeAutosave({ id: draftId.current, opened: request.draft?.updated_at ?? null, fresh: !request.draft, keeps: keepsDrafts, unsaved: dirty, empty, ready: !files.uploading && busy === null && !conflict && body.length <= INBOX_DRAFT_BODY_MAX, written: [body, threadName, uploadIds.join(','), viaAssistant ? ASSISTANT_DRAFT_TO.host : (chosen ?? ''), boardRequest, startsIn.kept ?? '', co.kept].join('\u0000'), input: (base) => draftInput(base), onDraft: (held) => (setDraft(held), setError((said) => (said === saveError.current ? null : said))) });
+  const autosave = useComposeAutosave({ id: draftId.current, opened: request.draft?.updated_at ?? null, fresh: !request.draft, keeps: keepsDrafts, unsaved: dirty, empty, ready: !files.uploading && busy === null && !conflict && body.length <= INBOX_DRAFT_BODY_MAX, written: [body, mentions.key, threadName, uploadIds.join(','), viaAssistant ? ASSISTANT_DRAFT_TO.host : (chosen ?? ''), boardRequest, startsIn.kept ?? '', co.kept].join('\u0000'), input: (base) => draftInput(base), onDraft: (held) => (setDraft(held), setError((said) => (said === saveError.current ? null : said))) });
   const projectName = current?.name ?? null;
 
   // ── the dialog ──
@@ -735,7 +738,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       await autosave.settle();
       const draft = autosave.mayHold() ? { id: draftId.current } : null;
       // The skills the words reference go with the message as one block at its end, as New message's do (skills.ts).
-      const shipped = shipIt.split(body, !viaAssistant), words = !box
+      const shipped = shipIt.split(viaAssistant ? body : mentions.words(body), !viaAssistant), words = !box
         ? shipped.words
         : reviewKind === 'walkthrough'
           ? walkthroughMessage(body)
@@ -744,7 +747,8 @@ export function ComposeDialog(props: ComposeDialogProps) {
           : localReviewMessage({ changes: reviewChanges, project: reviewProject?.name ?? null, branch: reviewWork.branch, base: reviewWork.base, folder: where.where?.folder, notOut: !!where.where?.ref, words: body, ask: box.ask, feedback: reviewWork.comments?.feedback });
       // Checked first: a PR the Inbox can't keep for that agent is never sent to it.
       if (boxPull && sendProject) await inboxApi.pullOwnerCheck(pulls!.keys, sendProject);
-      const skills = transport ? null : await inboxSkillsBlock([words], INBOX_MESSAGE_SKILL_AUDIENCE);
+      // The person's own words, never the mentioned threads' titles: a skill is what the person named.
+      const skills = transport ? null : await inboxSkillsBlock([box ? words : shipIt.split(body, !viaAssistant).words], INBOX_MESSAGE_SKILL_AUDIENCE);
       // To the Inbox assistant: these words, files and key go to it, which places them; the server drops the draft once it holds them.
       if (viaAssistant) return void (await assistantSend({ body: skills ? withSkillsBlock(words, skills) : words, uploads: uploadIds, idempotency_key: sendKey.current, ...(draft ? { draft_id: draft.id } : {}), ...(current?.id ? { project_id: current.id } : {}) }), props.onClose());
       const machine = start ? start.machine : targetOn;
@@ -820,7 +824,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
           ...(start?.clone ? { first: `clones ${start.clone.slug}` } : start?.create ? { first: `makes ${start.project.name}` } : {}),
           draftId: draft?.id ?? null,
           files: uploadIds,
-          words: { body, ...(threadName ? { thread_name: threadName } : {}), ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}) },
+          words: { body, ...(mentions.standing.length ? { mentions: [...mentions.standing] } : {}), ...(threadName ? { thread_name: threadName } : {}), ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}) },
         }));
       } else if (cause instanceof InboxApiError && cause.code === 'session_not_live') {
         void load();
@@ -873,7 +877,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       const feedback = withSkillsBlock('', await inboxSkillsBlock([words], INBOX_REPLY_SKILL_AUDIENCE));
       await inboxApi.reply(holder.messageId, {
         idempotency_key: joinThreadKey(sendKey.current),
-        words,
+        words: mentions.words(words, { machine: null }),
         questions: [],
         ...(feedback ? { feedback } : {}),
         ...(uploadIds.length > 0 ? { uploads: uploadIds } : {}),
@@ -916,7 +920,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
             ...(start.clone ? { clone: { url: start.clone.url, ...(start.clone.branch ? { branch: start.clone.branch } : {}) } } : {}),
           }
         : null;
-    return { body, to, project, files: draftFiles, base, thread_name: threadName, ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}), ...co.draft, ...(choices ? { coordinator_welcome: choices } : {}), ...(keptStart ? { start: keptStart } : {}), ...startsIn.draft };
+    return { body, mentions: mentions.standing, to, project, files: draftFiles, base, thread_name: threadName, ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}), ...co.draft, ...(choices ? { coordinator_welcome: choices } : {}), ...(keptStart ? { start: keptStart } : {}), ...startsIn.draft };
   };
   const save = async (base?: string | null): Promise<DraftView | null> => {
     if (empty) return null;

@@ -241,9 +241,14 @@ export interface ComposeSnapshot {
   startIn?: string | null;
   /** New coordinator's chip is kept with the draft (`InboxDraft.coordinator`); absent counts as not. */
   coordinator?: boolean;
+  /** The threads the words mention (`mentionsKey`); absent counts as none. */
+  mentions?: string;
 }
 
-export function draftSnapshot(draft: Pick<InboxDraft, 'body' | 'to' | 'files' | 'thread_name' | 'board_request' | 'coordinator' | 'start_in' | 'start_place'> | null): ComposeSnapshot {
+/** Which threads the words mention and where, as one string: another set is something new to save and to send. */
+export const mentionsKey = (mentions: InboxDraft['mentions'] | readonly { thread_id: string; at: number }[]): string => (mentions ?? []).map((m) => `${m.thread_id}@${m.at}`).join(',');
+
+export function draftSnapshot(draft: Pick<InboxDraft, 'body' | 'to' | 'files' | 'thread_name' | 'board_request' | 'coordinator' | 'start_in' | 'start_place' | 'mentions'> | null): ComposeSnapshot {
   return {
     body: draft?.body ?? '',
     session: draft?.to?.session ?? null,
@@ -252,6 +257,7 @@ export function draftSnapshot(draft: Pick<InboxDraft, 'body' | 'to' | 'files' | 
     board: draft?.board_request === true,
     startIn: startInKeptKey(draft?.start_in ?? null, draft?.start_place ?? null),
     coordinator: draft?.coordinator === true,
+    mentions: mentionsKey(draft?.mentions),
   };
 }
 
@@ -293,6 +299,7 @@ export function isDirty(now: ComposeSnapshot, saved: ComposeSnapshot, savedExist
     (now.threadName ?? '').trim() !== (saved.threadName ?? '').trim() ||
     (now.board === true) !== (saved.board === true) ||
     (now.coordinator === true) !== (saved.coordinator === true) ||
+    (now.mentions ?? '') !== (saved.mentions ?? '') ||
     (now.startIn ?? null) !== (saved.startIn ?? null)
   );
 }
