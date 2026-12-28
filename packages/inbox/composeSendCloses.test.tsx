@@ -645,6 +645,17 @@ test.skipIf(!hasDom)('the tour is not the place for a refusal or a held Send: bo
   await until(() => toastAction()?.textContent === 'Reopen', 'the refusal, after the tour');
 }, 20_000);
 
+test.skipIf(!hasDom)('a held Send that went has nothing to cancel: its notice goes', async () => {
+  answerSend = () => HELD;
+  await sendToMini('Rotate the staging password.');
+  await until(() => toastAction()?.textContent === 'Cancel', 'the held Send');
+  frame('outbox', { ...(HELD.body.outbox as object), state: 'sending' });
+  await settle(100);
+  expect(toastAction()?.textContent).toBe('Cancel');
+  frame('outbox', { ...(HELD.body.outbox as object), state: 'delivered' });
+  await until(() => toast() === null, 'the notice gone');
+});
+
 test.skipIf(!hasDom)('a New message closed with words while a refusal waits: "Draft saved" with its Reopen comes first, the refusal after it', async () => {
   const first = gate();
   answerSend = () => first.answer;

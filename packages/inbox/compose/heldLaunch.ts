@@ -1,6 +1,10 @@
 import { inboxId } from '@plannotator/core/inbox-types';
-import { inboxApi } from '../api';
+import type { OutboxView } from '@plannotator/core/inbox-wire-models';
+import { get, inboxApi } from '../api';
+import type { WindowToast } from '../app/useWindowToast';
 import type { InboxToastModel } from '../components/Toast';
+import { inboxUrl } from '../inboxUrl';
+import { waitForPinReceipt } from '../outboxReceipt';
 import { errorToast } from '../toastError';
 import type { ComposeHeld } from './ComposeDialog';
 
@@ -45,4 +49,12 @@ export function heldLaunchToast(held: ComposeHeld, show: (toast: Toast, ms: numb
     // Long enough to read and change one's mind.
     ms: 12_000,
   };
+}
+
+/** Shows it (`late`: its dialog had closed), until its time is up, Cancel, or the message is no longer held: there is nothing to cancel then. */
+export function showHeldLaunch(held: ComposeHeld, late: boolean, toasts: Pick<WindowToast, 'show' | 'dismiss'>, kept: () => void): void {
+  const { toast, ms } = heldLaunchToast(held, toasts.show, () => goes(), kept);
+  const id = toasts.show({ ...toast, late }, ms);
+  const goes = () => void (id && toasts.dismiss(id));
+  if (held.queued) void waitForPinReceipt(held.key, () => get<{ entry: OutboxView }>(inboxUrl(`/outbox/${encodeURIComponent(held.key)}`))).then(goes, () => {});
 }

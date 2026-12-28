@@ -254,7 +254,7 @@ import { adoptSavedReactions, hearReactionsEvent, onSavedReactionsFailed, reacti
 import type { SettingsSection } from './settingsRoute';
 import { hiddenKnownAnswers } from './feedbackKnown';
 import type { ComposeHeld, ComposeJoined, ComposeRequest, ComposeSent } from './compose/ComposeDialog';
-import { heldLaunchToast } from './compose/heldLaunch'; import { draftSavedToast, sentToast, tieSentThread } from './compose/composeSentToasts';
+import { showHeldLaunch } from './compose/heldLaunch'; import { draftSavedToast, sentToast, tieSentThread } from './compose/composeSentToasts';
 import { useAwayToasts, useComposeAway, useDraftsNotSending, type ComposeSending } from './compose/composeAway';
 import { ArtifactsWall } from './components/artifactsWallPart'; import { wallRowRoute } from './components/wallRows';
 import { readArtifactPins, sayArtifactMarks, sayArtifactPin } from './artifactPins';
@@ -2239,8 +2239,7 @@ function Inbox() {
     if (held.draftId) setDrafts((current) => current.filter((d) => d.id !== held.draftId));
     if (!closed) closeCompose(held.draftId ? draftNeighbour(held.draftId) : null);
     if (held.draftId) void refreshDrafts();
-    const { toast: heldToast, ms } = heldLaunchToast(held, showToast, () => dismissToast(id || undefined), () => void refreshDrafts());
-    const id = showToast({ ...heldToast, late: closed }, ms);
+    showHeldLaunch(held, closed, toasts, () => void refreshDrafts());
   };
   const lastSentRef = useRef(lastSent);
   const rememberSent = (session: string) => {
