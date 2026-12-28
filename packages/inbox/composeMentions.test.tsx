@@ -14,6 +14,7 @@ import { INBOX_THREAD_MENTION_WORDS } from '@plannotator/core/inbox-thread-menti
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import type { InboxListRow } from '@plannotator/core/inbox-types';
 import type { DraftView, StartThreadInput } from './api';
+import type { ComposeRequest } from './compose/ComposeDialog';
 
 const hasDom = typeof document !== 'undefined';
 const { ComposeDialog } = (hasDom ? await import('./compose/ComposeDialog') : {}) as typeof import('./compose/ComposeDialog');
@@ -104,7 +105,7 @@ async function until(check: () => boolean, what: string, ms = 3000) {
   }
 }
 
-async function open(draft: DraftView | null) {
+async function open(draft: DraftView | null, request: ComposeRequest = draft ? { draft } : {}) {
   host = document.createElement('div');
   document.body.appendChild(host);
   act(() => {
@@ -112,7 +113,7 @@ async function open(draft: DraftView | null) {
     root.render(
       <QueryClientProvider client={client}>
       <ComposeDialog
-        request={draft ? { draft } : {}}
+        request={request}
         phone={false}
         current={{ id: 'p1', root: ROOT, name: 'ledger' }}
         lastSent={null}
@@ -241,4 +242,13 @@ test.skipIf(!hasDom)("writing in New message never becomes the reply a phone's M
   await open(draftOf('Read Rate limit', { mentions: [MENTION] }));
   await type('Read Rate limit now');
   expect(mentionTarget(true, () => true)).toBeNull();
+});
+
+test.skipIf(!hasDom)('opened from the row menu, the message starts with the threads mentioned, each named with its project when that is another one', async () => {
+  await open(null, { session: 'ses_1', mentions: [{ id: THREAD, title: 'Rate limit', project: 'ledger' }, { id: OTHER, title: 'Rate card', project: 'api' }] });
+  expect(field().value.trimEnd()).toBe('Rate limit, Rate card · api');
+  await type(`${field().value}say the same thing twice`);
+  await pressSend();
+  await until(() => sent.length === 1, 'the Send');
+  expect(sent[0]!.body.startsWith(`${INBOX_THREAD_MENTION_WORDS.inline(1, THREAD)}, ${INBOX_THREAD_MENTION_WORDS.inline(2, OTHER)} say the same thing twice`)).toBe(true);
 });

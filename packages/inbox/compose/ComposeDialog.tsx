@@ -123,7 +123,7 @@ import { reviewNothingToOpen, reviewOpenOf, reviewToIn, reviewWithAgentFor } fro
 import { FolderMissingNote } from './FolderMissingNote'; import { LaunchTipCard } from './LaunchTipCard';
 import { LAUNCH_TIP_SAID, LAUNCH_TIP_TIMES, launchTipPlace, launchTipPlainOpen, type LaunchTipPlace } from './launchTip';
 import { useComposeAutosave } from './composeAutosave';
-import { useComposeMentions } from './useComposeMentions';
+import { mentionSeed, useComposeMentions } from './useComposeMentions';
 import { COMPOSE_FIELD_PARTS, useComposeTags } from './useComposeTags';
 import { useComposeCaretMenu } from './composeCaretMenu';
 import { isImeCompositionKey } from '@plannotator/ui/utils/commentSubmitKey';
@@ -155,7 +155,8 @@ export function ComposeDialog(props: ComposeDialogProps) {
 
   const [draft, setDraft] = useState<DraftView | null>(request.draft ?? null);
   const [typed] = useState(() => unsentReview(box?.pick));
-  const [body, setBody] = useState((request.draft?.ship_it ? '/ship ' : '') + (request.draft?.body ?? request.body ?? (box ? typed.body : '')));
+  const [seed] = useState(() => mentionSeed(request.mentions, current?.name ?? null));
+  const [body, setBody] = useState((request.draft?.ship_it ? '/ship ' : '') + (request.draft?.body ?? request.body ?? (box ? typed.body : seed.text)));
   // The Board card a draft's thread is for: sent later, it still links it.
   const card = request.draft?.card ?? null;
   // The pull requests this thread is for (Launch an agent), kept on its draft: To offers only their projects' agents.
@@ -606,7 +607,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   }, [!!box, body, nameState, reviewKind, reviewPick, reviewLink, linkChosen]);
   const draftId = useRef(request.draft?.id ?? inboxId('drf'));
   // The threads its words mention, for the agent in To (none yet: the project the person is looking at).
-  const mentions = useComposeMentions(draftId.current, draft, body, { machine: (start ? start.machine : targetOn) ?? null, project: target?.project ?? start?.project ?? current });
+  const mentions = useComposeMentions(draftId.current, draft, body, { machine: (start ? start.machine : targetOn) ?? null, project: target?.project ?? start?.project ?? current }, seed);
   // The agents its words name (`useComposeTags` below, once To's machines are known).
   const [tagged, setTagged] = useState(() => tagsKey(request.draft?.tags));
   useEffect(() => {

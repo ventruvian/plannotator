@@ -16,6 +16,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
+import type { ComposerPrefill } from './compose/openComposer';
 import type { InboxListRow, InboxMessageWire, InboxProject, InboxReplyDraftRow, InboxThread } from '@plannotator/core/inbox-types';
 
 const hasDom = typeof document !== 'undefined';
@@ -181,6 +182,7 @@ function rowMenu(rows: InboxListRow[], phone = false): HTMLElement | null {
   return document.querySelector<HTMLElement>('[data-row-action="mention"]');
 }
 
+const newThreadItem = () => document.querySelector<HTMLElement>('[data-row-action="mention-new"]');
 const replyField = () => document.querySelector<HTMLTextAreaElement>('.ib-rbox textarea');
 
 function type(field: HTMLTextAreaElement, text: string) {
@@ -335,4 +337,23 @@ test.skipIf(!hasDom)('a phone: the first words saved, back to the list before th
   // Read again (App does so just after the drafts event): the sheet offers it.
   await readTheDrafts();
   expect(rowMenu([row(OTHER, 'Rate limit for the public API')], true)?.textContent ?? null).not.toBeNull();
+});
+
+test.skipIf(!hasDom)('Mention in new thread is there with no reply in play, for one row and for several, and opens New message with them', async () => {
+  const { OPEN_COMPOSER_EVENT } = await import('./compose/openComposer');
+  const asked: ComposerPrefill[] = [];
+  const onOpen = (event: Event) => asked.push((event as CustomEvent<ComposerPrefill>).detail);
+  window.addEventListener(OPEN_COMPOSER_EVENT, onOpen);
+  try {
+    expect(rowMenu([row(OTHER, 'Rate limit')])).toBeNull();
+    expect(newThreadItem()?.textContent).toContain('Mention in new thread');
+    rowMenu([row(OTHER, 'Rate limit'), row(BRAND, 'Brand colours')]);
+    expect(newThreadItem()?.textContent).toContain('Mention 2 in new thread');
+    act(() => newThreadItem()!.click());
+    await settle();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.mentions?.map((ref) => ref.id)).toEqual([OTHER, BRAND]);
+  } finally {
+    window.removeEventListener(OPEN_COMPOSER_EVENT, onOpen);
+  }
 });
