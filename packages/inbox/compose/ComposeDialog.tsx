@@ -70,8 +70,8 @@ import { AgentPill } from '../components/AgentPill';
 import { usePhoneSkills } from './usePhoneSkills';
 import { useShortcutAria } from '../shortcuts/hint';
 import { inboxThreadShortcuts } from '../shortcuts/thread.shortcuts';
-import { INBOX_MESSAGE_SKILL_AUDIENCE, INBOX_REPLY_SKILL_AUDIENCE, inboxSkillsBlock, withSkillsBlock } from '../skills';
-import { THREAD_NAME_TAKEN, threadNameHolder, type ThreadNameHolder } from './threadNameHolder';
+import { INBOX_MESSAGE_SKILL_AUDIENCE, inboxSkillsBlock, withSkillsBlock } from '../skills';
+import { replyToHolder, THREAD_NAME_TAKEN, threadNameHolder, type ThreadNameHolder } from './threadNameHolder';
 import { BoardChip } from './BoardChip';
 import { useShipCompose } from './shipCompose';
 import { NEW_COORDINATOR, useCoordinatorCompose } from '../coordinator/coordinatorCompose'; import { folderOfTick } from '../coordinator/coordinatorTicks';
@@ -99,7 +99,8 @@ import {
   folderProject,
   untildePath,
   SCRATCH_PICK,
-  sendThreadName, joinThreadKey,
+  sendThreadName,
+  keptStart,
   suggestThreadName,
   threadNameStateOf,
   type ThreadNameState,
@@ -854,9 +855,8 @@ export function ComposeDialog(props: ComposeDialogProps) {
   };
 
   /**
-   * "Send to that thread": the message, with its files, goes into the open thread that has the typed name, as a reply
-   * typed in that thread would (`wordsMessage`, `POST …/reply`), so to that thread's agent, whatever To says. Nothing
-   * is started and no thread is made. A failure leaves compose as it was.
+   * "Send to that thread" (`replyToHolder`): a reply in the open thread that has the typed name, to that thread's
+   * agent, whatever To says. A failure leaves compose as it was.
    */
   const sendToHolder = async () => {
     const holder = nameHolder;
@@ -874,17 +874,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     setError(null);
     try {
       const words = body.trim();
-      const feedback = withSkillsBlock('', await inboxSkillsBlock([words], INBOX_REPLY_SKILL_AUDIENCE));
-      await inboxApi.reply(holder.messageId, {
-        idempotency_key: joinThreadKey(sendKey.current),
-        words: mentions.words(words, { machine: null }),
-        questions: [],
-        ...(feedback ? { feedback } : {}),
-        ...(uploadIds.length > 0 ? { uploads: uploadIds } : {}),
-      });
-      // The draft it was written in is done, as after a Send.
-      if (draft) await inboxApi.deleteDraft(draft.id).catch(() => {});
-      props.onJoined?.({ threadId: holder.threadId, threadName: holder.name, agent: holder.agent, draftId: draft?.id ?? null });
+      props.onJoined?.(await replyToHolder(holder, { sendKey: sendKey.current, words, sent: mentions.words(words, { machine: null }), uploads: uploadIds, draftId: draft?.id ?? null }));
     } catch (cause) {
       setError(cause instanceof InboxApiError ? cause.message : 'The message was not sent. Send again to retry.');
     } finally {
@@ -909,18 +899,8 @@ export function ComposeDialog(props: ComposeDialogProps) {
     const pasted = new Map(files.pastedDraft(body).map((file) => [file.upload_id, file]));
     const draftFiles = uploadIds.map((id) => pasted.get(id) ?? id);
     // A folder that is no project yet (Another folder…, Create a folder) is kept as the pick itself, so it comes back (D8).
-    const keptStart =
-      start?.folder && !target
-        ? {
-            agent: start.agent,
-            machine: start.machine,
-            folder: start.folder,
-            name: start.project.name,
-            ...(start.create ? { create: true as const } : {}),
-            ...(start.clone ? { clone: { url: start.clone.url, ...(start.clone.branch ? { branch: start.clone.branch } : {}) } } : {}),
-          }
-        : null;
-    return { body, mentions: mentions.standing, to, project, files: draftFiles, base, thread_name: threadName, ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}), ...co.draft, ...(choices ? { coordinator_welcome: choices } : {}), ...(keptStart ? { start: keptStart } : {}), ...startsIn.draft };
+    const kept = target ? null : keptStart(start);
+    return { body, mentions: mentions.standing, to, project, files: draftFiles, base, thread_name: threadName, ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}), ...co.draft, ...(choices ? { coordinator_welcome: choices } : {}), ...(kept ? { start: kept } : {}), ...startsIn.draft };
   };
   const save = async (base?: string | null): Promise<DraftView | null> => {
     if (empty) return null;

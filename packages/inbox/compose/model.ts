@@ -6,7 +6,7 @@
 
 import { parseInboxGitUrl } from '@plannotator/core/inbox-git-url';
 import { derivePersonThreadSubject, suggestPersonThreadName } from '@plannotator/core/inbox-questions';
-import { checkInboxThreadName, INBOX_ASSISTANT_WAITING_HOST, INBOX_DRAFT_BODY_MAX, inboxHostName, type InboxComposeLaunch, type InboxComposeProject, type InboxComposeSession, type InboxLaunchAgent, type InboxLaunchHeld, type InboxDraft, type InboxDraftTo } from '@plannotator/core/inbox-types';
+import { checkInboxThreadName, INBOX_ASSISTANT_WAITING_HOST, INBOX_DRAFT_BODY_MAX, inboxHostName, type InboxComposeLaunch, type InboxComposeProject, type InboxComposeSession, type InboxLaunchAgent, type InboxLaunchHeld, type InboxDraft, type InboxDraftStart, type InboxDraftTo } from '@plannotator/core/inbox-types';
 import { INBOX_SCRATCH_PICK, inboxScratchSlug } from '@plannotator/core/inbox-scratch';
 import { inboxLaunchNotReadyWords, inboxMachineLaunchWords } from '@plannotator/core/inbox-launch-ready';
 import { whenTime } from '../format';
@@ -507,6 +507,19 @@ export function projectWithAgent(groups: readonly LaunchGroup[], picked: { root:
 export function filterLaunchProjects(projects: readonly LaunchProject[], query: string): LaunchProject[] {
   const all = queryWords(query);
   return projects.filter((p) => all.every((w) => `${p.name} ${p.root}`.toLowerCase().includes(w)));
+}
+
+/** A folder picked in To that is no project yet (Another folder…, Create a folder), as a draft keeps it (D8): the pick itself. */
+export function keptStart(start: (ComposeStart & { machine: string | null }) | null): InboxDraftStart | null {
+  if (!start?.folder) return null;
+  return {
+    agent: start.agent,
+    machine: start.machine,
+    folder: start.folder,
+    name: start.project.name,
+    ...(start.create ? { create: true as const } : {}),
+    ...(start.clone ? { clone: { url: start.clone.url, ...(start.clone.branch ? { branch: start.clone.branch } : {}) } } : {}),
+  };
 }
 
 /** The status line beside Send for a start: none, as for a message to a live session, unless the folder is gone (screen 13). */
