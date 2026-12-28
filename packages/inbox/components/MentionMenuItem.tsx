@@ -5,7 +5,8 @@
  * 2026-11-22): on a computer the thread open beside the list, else an open floating draft's window, which the item
  * names; on a phone the reply the person was writing in, named too. Not on the row of that reply's own thread.
  *
- * Mention in new thread, below it, is always there: New message opens with the thread (or the picked ones) mentioned.
+ * Mention in new thread (`MentionNewMenuItem`) is always there: New message opens with the thread (or the picked ones)
+ * mentioned.
  */
 import { Menu } from '@base-ui/react/menu';
 import type { InboxListRow } from '@plannotator/core/inbox-types';
@@ -18,16 +19,7 @@ import { mentionInReply, mentionTarget } from '../threadMentions';
 import { ThreadGlyph } from '../replyMentions';
 import { openComposer } from '../compose/openComposer';
 
-export function MentionMenuItem(props: { rows: readonly InboxListRow[]; phone: boolean }) {
-  return (
-    <>
-      <MentionInReply {...props} />
-      <MentionInNewThread rows={props.rows} />
-    </>
-  );
-}
-
-function MentionInNewThread({ rows }: { rows: readonly InboxListRow[] }) {
+export function MentionNewMenuItem({ rows }: { rows: readonly InboxListRow[] }) {
   if (rows.length === 0) return null;
   const label = rows.length > 1 ? `Mention ${formatCount(rows.length)} in new thread` : 'Mention in new thread';
   return (
@@ -48,7 +40,7 @@ function MentionInNewThread({ rows }: { rows: readonly InboxListRow[] }) {
   );
 }
 
-function MentionInReply({ rows, phone }: { rows: readonly InboxListRow[]; phone: boolean }) {
+export function MentionMenuItem({ rows, phone }: { rows: readonly InboxListRow[]; phone: boolean }) {
   const client = useInboxQueryClient();
   // A saved draft's words, as the drafts list holds them. None listed is not known while a save is on its way, or
   // when the list was asked for before the last save ended (it is read again just after): absent, and still remembered.

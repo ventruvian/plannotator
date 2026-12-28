@@ -21,7 +21,7 @@ import type { InboxListRow, InboxMessageWire, InboxProject, InboxReplyDraftRow, 
 
 const hasDom = typeof document !== 'undefined';
 const { ThreadPane } = (hasDom ? await import('./components/Thread') : {}) as typeof import('./components/Thread');
-const { MentionMenuItem } = (hasDom ? await import('./components/MentionMenuItem') : {}) as typeof import('./components/MentionMenuItem');
+const { MentionMenuItem, MentionNewMenuItem } = (hasDom ? await import('./components/MentionMenuItem') : {}) as typeof import('./components/MentionMenuItem');
 const { Menu } = (hasDom ? await import('@base-ui/react/menu') : {}) as typeof import('@base-ui/react/menu');
 const { resetReplyMentionsForTests } = (hasDom ? await import('./threadMentions') : {}) as typeof import('./threadMentions');
 const { createInboxQueryClient } = (hasDom ? await import('./data/client') : {}) as typeof import('./data/client');
@@ -170,6 +170,7 @@ function rowMenu(rows: InboxListRow[], phone = false): HTMLElement | null {
             <Menu.Positioner>
               <Menu.Popup>
                 <MentionMenuItem rows={rows} phone={phone} />
+                <MentionNewMenuItem rows={rows} />
                 <span data-testid="menu-drawn" />
               </Menu.Popup>
             </Menu.Positioner>
