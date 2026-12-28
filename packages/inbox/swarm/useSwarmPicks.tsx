@@ -22,13 +22,14 @@ export interface SwarmPick {
   machineKey: string;
 }
 
-/** New message's other agents as Send carries them: each `{ host, session }`, with `machine` when it runs on another computer than the thread's. */
-export function swarmPickTags(picks: readonly SwarmPick[], machines: readonly ToMachine[], threadMachine: string | null, selfId: string | null): NonNullable<StartThreadInput['tags']> {
+/** New message's other agents as Send carries them: each `{ host, session }`, with `machine` when it runs on another computer than the thread's, and `label` when the words name it (`named`: `@label`). */
+export function swarmPickTags(picks: readonly SwarmPick[], machines: readonly ToMachine[], threadMachine: string | null, selfId: string | null, named?: ReadonlyMap<string, string>): NonNullable<StartThreadInput['tags']> {
   return picks.map((p) => {
     const on = machines.find((m) => m.key === p.machineKey)?.machine ?? null;
     // The thread's own computer needs no `machine`; this computer, seen from a linked one, is named by its id.
     const machine = on === threadMachine ? null : (on ?? selfId);
-    return { host: p.target.host, session: p.target.session, ...(machine ? { machine } : {}) };
+    const label = named?.get(p.target.session);
+    return { host: p.target.host, session: p.target.session, ...(label ? { label } : {}), ...(machine ? { machine } : {}) };
   });
 }
 
@@ -79,6 +80,8 @@ export function useSwarmPicks(input: {
   setWords: (change: (words: string) => string) => void;
   /** The agents the words name with `@` (compose/useComposeTags.ts): in To beside the first while they do. */
   tagged?: readonly string[];
+  /** The names the words have for them. */
+  labels?: ReadonlyMap<string, string>;
   /** A phone's one list is To's own too: the row To names (or a start's key), To's own picks, and what To can start where. */
   to: { selected: string | null; start: (start: ComposeStart) => void; pick: (target: ComposeTarget) => void; launch: ComponentProps<typeof PhoneToSheet>['start']; ref?: RefObject<HTMLButtonElement | null> };
 }) {
@@ -103,11 +106,18 @@ export function useSwarmPicks(input: {
   const tagged = input.tagged ?? NO_IDS;
   // The name gone, a new `@` pick of that agent adds it again.
   useEffect(() => {
+    if (!anchor) return; // Coordinator ticked, say: the names stand and come back.
     setLeftOut((had) => ([...had].every((id) => tagged.includes(id)) ? had : new Set([...had].filter((id) => tagged.includes(id)))));
-  }, [tagged]);
+  }, [tagged, anchor]);
+  // One that ends stays in To as an added one does: the Send says what became of it.
+  const seen = useRef(new Map<string, SwarmPick>()).current;
   const picks = useMemo<SwarmPick[]>(() => {
     if (!keeps) return added;
-    const named = tagged.filter((id) => id !== firstSession && !leftOut.has(id) && !added.some((p) => p.target.session === id)).flatMap((id) => findToSession(input.machines, id) ?? []);
+    const named = tagged.filter((id) => id !== firstSession && !leftOut.has(id) && !added.some((p) => p.target.session === id)).flatMap((id) => {
+      const found = findToSession(input.machines, id) ?? seen.get(id);
+      if (found) seen.set(id, found);
+      return found ?? [];
+    });
     return named.length > 0 ? [...added, ...named] : added;
   }, [added, tagged, leftOut, firstSession, keeps, input.machines]);
   const leave = (session: string) => {
@@ -350,6 +360,6 @@ export function useSwarmPicks(input: {
     open && <ToPicker groups={[]} selected={firstSession} checked={checked} home={input.home} phone={false} onPick={toggle} onClose={closeStack} machines={machines} opensOn={opensOn} />
   );
   /** What Send adds to the new thread. */
-  const send: Pick<StartThreadInput, 'tags'> = picks.length > 0 ? { tags: swarmPickTags(picks, input.machines, input.threadMachine, input.selfId) } : {};
+  const send: Pick<StartThreadInput, 'tags'> = picks.length > 0 ? { tags: swarmPickTags(picks, input.machines, input.threadMachine, input.selfId, input.labels) } : {};
   return { row, phoneTo, deskTo, picker, send, picks, leftOut, on };
 }

@@ -271,3 +271,14 @@ test.skipIf(!hasDom)('opened from the row menu and closed again, nothing is kept
   await until(() => saves.length > 0, 'the draft save');
   expect(saves.at(-1)).toMatchObject({ body: 'Rate limit applies here too', mentions: [{ thread_id: THREAD, at: 0 }] });
 });
+
+test.skipIf(!hasDom)('/ship picked from the list leaves the mention standing', async () => {
+  await open(draftOf('Read Rate limit, then start.', { mentions: [MENTION] }));
+  await type('Read Rate limit, then start. /shi');
+  await until(() => [...document.querySelectorAll('[role="option"]')].some((el) => el.textContent?.includes('ship')), 'the / list');
+  for (const key of ['ArrowDown', 'Enter']) await act(async () => void field().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+  await until(() => field().value.startsWith('/ship Read'), '/ship at the head');
+  await pressSend();
+  await until(() => sent.length === 1, 'the Send');
+  expect(sent[0]!.body).toContain(INBOX_THREAD_MENTION_WORDS.inline(1, THREAD));
+});

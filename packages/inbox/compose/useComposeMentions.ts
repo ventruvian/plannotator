@@ -15,6 +15,8 @@ export interface ComposeMentions {
   key: string;
   /** What the field takes to hold them: the message answers no thread, so it says who reads it. */
   field: { mentionThread: string; mentionReader: FieldMentionReader };
+  /** Another window's draft taken over: its mentions, not the ones this box had. */
+  adopt(draft: Pick<InboxDraft, 'body' | 'mentions'>): void;
   /** The words the agent reads: each mention its reference, then the list of the threads. */
   words(body: string, reader?: MentionReader): string;
 }
@@ -39,7 +41,8 @@ export function useComposeMentions(id: string, draft: Pick<InboxDraft, 'body' | 
   const version = useSyncExternalStore(subscribeReplyMentions, replyMentionsVersion, replyMentionsVersion);
   // `version`: read again when the store changes.
   const standing = useMemo(() => mentionsFor(id, body), [id, body, version]);
+  const adopt = (other: Pick<InboxDraft, 'body' | 'mentions'>) => (clearReplyMentions(id, { draft: true }), noteDraftMentions(id, other));
   const { machine } = reader;
   const words = useCallback((text: string, other?: MentionReader) => replyWordsWithMentions(id, text, other ?? { machine }), [id, machine]);
-  return { standing, key: mentionsKey(standing), field: { mentionThread: id, mentionReader: reader }, words };
+  return { standing, key: mentionsKey(standing), field: { mentionThread: id, mentionReader: reader }, adopt, words };
 }

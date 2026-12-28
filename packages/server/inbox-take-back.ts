@@ -111,6 +111,8 @@ export function createInboxTakeBack(options: {
       {
         body: joined(taken.body, kept),
         mentions: [...taken.mentions, ...(kept?.mentions ?? []).map((m) => ({ ...m, at: m.at + shift }))],
+        // The agents `@` named (a label): To's others have none, and are added again by hand.
+        tags: [...(message.tags ?? []), ...(kept?.tags ?? [])].flatMap(({ session, label }) => (label ? [{ session, label }] : [])),
         to: message.to ? { host: message.to.host, session: message.to.session, project_root: where?.root ?? null, project_name: where?.name ?? null, started_at: null } : null,
         project: where,
         files: filesOf(taken.body, uploads, kept),

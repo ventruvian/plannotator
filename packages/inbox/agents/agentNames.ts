@@ -51,11 +51,14 @@ export function givenName(names: AgentNames, ...ids: readonly (string | null | u
   return null;
 }
 
-/** Sessions with each named one's `label` replaced by its given name; the same array when none is named. */
-export function withGivenLabels<T extends { session: string; label?: string }>(sessions: readonly T[], names: AgentNames): readonly T[] {
+/**
+ * Sessions with each named one's `label` replaced by its given name, its own kept as `own_label` (what an agent may
+ * read); the same array when none is named.
+ */
+export function withGivenLabels<T extends { session: string; label?: string }>(sessions: readonly T[], names: AgentNames): readonly (T & { own_label?: string | null })[] {
   if (names.size === 0 || !sessions.some((s) => names.has(s.session))) return sessions;
   return sessions.map((s) => {
     const name = names.get(s.session);
-    return name ? { ...s, label: name } : s;
+    return name ? { ...s, label: name, own_label: s.label ?? null } : s;
   });
 }

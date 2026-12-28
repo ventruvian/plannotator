@@ -102,7 +102,7 @@ import {
   SCRATCH_PICK,
   sendThreadName,
   keptStart,
-  suggestThreadName, topicWords,
+  aroundMentions, topicWords,
   threadNameStateOf,
   type ThreadNameState,
   type ComposeTarget,
@@ -124,7 +124,9 @@ import { FolderMissingNote } from './FolderMissingNote'; import { LaunchTipCard 
 import { LAUNCH_TIP_SAID, LAUNCH_TIP_TIMES, launchTipPlace, launchTipPlainOpen, type LaunchTipPlace } from './launchTip';
 import { useComposeAutosave } from './composeAutosave';
 import { mentionSeed, useComposeMentions } from './useComposeMentions';
+import { machineOf } from '../inboxUrl';
 import { COMPOSE_FIELD_PARTS, useComposeTags } from './useComposeTags';
+import { useSuggestedName } from './useSuggestedName';
 import { useComposeCaretMenu } from './composeCaretMenu';
 import { isImeCompositionKey } from '@plannotator/ui/utils/commentSubmitKey';
 import { useImeCancelHold } from '../shortcuts/imeCancelHold';
@@ -588,14 +590,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const sendKey = useRef(newUuid());
   const uploadIds = files.uploaded.map((u) => u.upload_id);
   // The chip's suggestion, worked out a moment after typing stops; the same name again changes nothing on screen.
-  const fileNames = files.files.map((file) => file.name).join('\n');
-  const picks = useRef({ mentions: request.draft?.mentions ?? seed.mentions, tags: request.draft?.tags });
-  const suggestNow = () => suggestThreadName(shipIt.split(topicWords(body, picks.current.mentions, picks.current.tags)).words, fileNames ? fileNames.split('\n') : []);
-  const [suggested, setSuggested] = useState(suggestNow);
-  useEffect(() => {
-    const timer = setTimeout(() => setSuggested(suggestNow()), 250);
-    return () => clearTimeout(timer);
-  }, [body, fileNames]);
+  const { suggested, suggestNow, picks } = useSuggestedName((text) => shipIt.split(text).words, body, files.files, { mentions: request.draft?.mentions ?? seed.mentions, tags: request.draft?.tags });
   // New review names its thread from what it reviews, not from the words.
   const reviewName = !box ? null : boxPull ? pullHandoffThreadName(boxPull.stack, null) : linkOnly ? pullHandoffThreadName(reviewLinkStack(linkOnly.pull), null) : reviewKind !== 'local' ? null : localReviewName(reviewChanges, reviewProject?.name ?? null, reviewWork.branch, reviewWork.base);
   const threadName = draftThreadName(nameState);
@@ -610,6 +605,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const draftId = useRef(request.draft?.id ?? inboxId('drf'));
   // The threads its words mention, for the agent in To (none yet: the project the person is looking at).
   const mentions = useComposeMentions(draftId.current, draft, body, { machine: (start ? start.machine : targetOn) ?? null, project: target?.project ?? start?.project ?? current }, seed);
+  const said = topicWords(body, mentions.standing); // The person's own words: a mentioned title names no skill.
   // The agents its words name (`useComposeTags` below, once To's machines are known).
   const [tagged, setTagged] = useState(() => tagsKey(request.draft?.tags));
   useEffect(() => {
@@ -756,7 +752,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       // Checked first: a PR the Inbox can't keep for that agent is never sent to it.
       if (boxPull && sendProject) await inboxApi.pullOwnerCheck(pulls!.keys, sendProject);
       // The person's own words, never the mentioned threads' titles: a skill is what the person named.
-      const skills = transport ? null : await inboxSkillsBlock([box ? words : shipIt.split(body, !viaAssistant).words], INBOX_MESSAGE_SKILL_AUDIENCE);
+      const skills = transport ? null : await inboxSkillsBlock([box ? words : shipIt.split(said, !viaAssistant).words], INBOX_MESSAGE_SKILL_AUDIENCE);
       // To the Inbox assistant: these words, files and key go to it, which places them; the server drops the draft once it holds them.
       if (viaAssistant) return void (await assistantSend({ body: skills ? withSkillsBlock(words, skills) : words, uploads: uploadIds, idempotency_key: sendKey.current, ...(draft ? { draft_id: draft.id } : {}), ...(current?.id ? { project_id: current.id } : {}) }), props.onClose());
       const machine = start ? start.machine : targetOn;
@@ -880,8 +876,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     setBusy('send');
     setError(null);
     try {
-      const words = body.trim();
-      props.onJoined?.(await replyToHolder(holder, { sendKey: sendKey.current, words, sent: mentions.words(words, { machine: null }), uploads: uploadIds, draftId: draft?.id ?? null }));
+      props.onJoined?.(await replyToHolder(holder, { sendKey: sendKey.current, words: said, sent: mentions.words(body.trim(), { machine: machineOf(holder.threadId) }), uploads: uploadIds, draftId: draft?.id ?? null }));
     } catch (cause) {
       setError(cause instanceof InboxApiError ? cause.message : 'The message was not sent. Send again to retry.');
     } finally {
@@ -1251,7 +1246,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const toOpensOn = targetOn ?? start?.machine ?? HERE;
   const swarmOn = useSwarmSwitch();
   // `@` in the words: until the running agents are read, it is plain text.
-  const tags = useComposeTags({ on: swarmOn && !transport && !box && !co.on && !viaAssistant && !!model, kept: request.draft?.tags, machines: toMachines, selfId: selfView?.id ?? null, toEmpty: !target && !start, pickTo: pickSession });
+  const tags = useComposeTags({ on: swarmOn && !transport && !box && !co.on && !viaAssistant && !!model, kept: request.draft?.tags, machines: toMachines, selfId: selfView?.id ?? null, to: target?.session ?? null, toOpen: !target && !start && !(chosen && there.machines.some((m) => !m.self && m.state === 'online' && !there.reads.has(m.id))), pickTo: (to) => (to ? pickSession(to) : setChosen(null)) });
   const swarm = useSwarmPicks({
     nameOf,
     on: swarmOn && !transport && !box, held: co.on, // Coordinator ticked: no Swarm here; its picks come back unticked.
@@ -1264,9 +1259,9 @@ export function ComposeDialog(props: ComposeDialogProps) {
     phone,
     host: dialogRef.current,
     after: afterPicker,
-    words: body,
-    setWords: setBody,
-    tagged: tags.ids,
+    words: said, // Never a mentioned title's: it can hold `/swarm`.
+    setWords: (change) => setBody((was) => aroundMentions(was, mentions.standing, change)),
+    tagged: tags.ids, labels: tags.labels,
     to: { selected: toSelected, start: pickStart, pick: pickSession, launch: toStart, ref: toRef },
   });
 
@@ -1349,7 +1344,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       <div className="ib-cp-body">
         {/* The Inbox's composer field (#1914): the / and $ skill picker; the Send composes the block. */}
         <div className="ib-cp-field" data-compose-text="">
-          <InboxComposerField
+          <InboxComposerField key={tags.key}
             textareaRef={textRef}
             voice={voice}
             ariaLabel="Message"
@@ -1360,7 +1355,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
             // caret, inside the dialog and above its footer, and Escape closes it before the dialog.
             caretMenu={caretMenu}
             escapeClosesMenu commands={shipIt.commands} skillFilter={shipIt.filter}
-            {...(box || viaAssistant ? {} : mentions.field)} // New review and the Inbox assistant take none.
+            {...(!keepsDrafts || viaAssistant ? {} : mentions.field)} // New review, the tour and the Inbox assistant take none.
             parts={COMPOSE_FIELD_PARTS} tags={tags.field}
             value={body}
             onChange={(value) => {
@@ -1395,6 +1390,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
                 onClick={() => {
                   autosave.landed(conflict);
                   setBody(conflict.body);
+                  mentions.adopt(conflict); tags.adopt(conflict.tags);
                   setNameState(threadNameStateOf(conflict));
                   setChosen(conflict.to?.session ?? null);
                   setConflict(null);

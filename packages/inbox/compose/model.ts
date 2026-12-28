@@ -6,7 +6,7 @@
 
 import { parseInboxGitUrl } from '@plannotator/core/inbox-git-url';
 import { derivePersonThreadSubject, suggestPersonThreadName } from '@plannotator/core/inbox-questions';
-import { checkInboxThreadName, INBOX_ASSISTANT_WAITING_HOST, INBOX_DRAFT_BODY_MAX, inboxHostName, type InboxComposeLaunch, type InboxComposeProject, type InboxComposeSession, type InboxLaunchAgent, type InboxLaunchHeld, type InboxDraft, type InboxDraftStart, type InboxDraftTo } from '@plannotator/core/inbox-types';
+import { checkInboxThreadName, INBOX_ASSISTANT_WAITING_HOST, INBOX_DRAFT_BODY_MAX, inboxHostName, type InboxComposeLaunch, type InboxComposeProject, type InboxComposeSession, type InboxLaunchAgent, type InboxLaunchHeld, type InboxDraft, type InboxDraftStart, type InboxDraftTo, type InboxReplyMention } from '@plannotator/core/inbox-types';
 import { INBOX_SCRATCH_PICK, inboxScratchSlug } from '@plannotator/core/inbox-scratch';
 import { inboxLaunchNotReadyWords, inboxMachineLaunchWords } from '@plannotator/core/inbox-launch-ready';
 import { whenTime } from '../format';
@@ -192,12 +192,20 @@ export function suggestThreadName(body: string, files: readonly string[] = []): 
  * The words a name is suggested from: each mentioned thread and each `@` name cut out, a comma in its place (which ends
  * a name), or the new thread would take the name of the thread it points to.
  */
-export function topicWords(body: string, mentions: InboxDraft['mentions'] = [], tags: InboxDraft['tags'] = []): string {
+export function topicWords(body: string, mentions: readonly InboxReplyMention[] = [], tags: InboxDraft['tags'] = []): string {
   let words = body;
   for (const { at, label } of [...mentions].sort((a, b) => b.at - a.at)) if (words.startsWith(label, at)) words = `${words.slice(0, at)},${words.slice(at + label.length)}`;
   // The longest first: "@Claude" is not cut out of "@Claude Code".
   for (const { label } of [...tags].sort((a, b) => b.label.length - a.label.length)) words = words.replaceAll(`@${label}`, ',');
   return words;
+}
+
+/** `change` made to the words around the mentions: no title in them is read or cut (one can hold `/swarm`). */
+export function aroundMentions(text: string, mentions: readonly InboxReplyMention[], change: (words: string) => string): string {
+  const held = [...mentions].sort((a, b) => b.at - a.at).filter(({ at, label }) => text.startsWith(label, at));
+  const place = (i: number) => String.fromCodePoint(0xf0000 + i);
+  const hidden = held.reduce((words, { at, label }, i) => `${words.slice(0, at)}${place(i)}${words.slice(at + label.length)}`, text);
+  return held.reduce((words, { label }, i) => words.replace(place(i), () => label), change(hidden));
 }
 
 /** What the chip shows: the typed name, else the suggestion. */
