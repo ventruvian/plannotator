@@ -17,7 +17,7 @@ import { Icon } from '../icons';
 import { busyWord, hostLabel, type ComposeGroup, type ComposeStart, type ComposeTarget } from './model';
 import { MachineChips } from './MachineSwitch';
 import { toRowWhen, toRowWhenSpoken } from './toRowWhen';
-import { giveStateWords, type ToGive } from './ToPicker';
+import { giveStateWords, TO_LOCKED, type ToGive } from './ToPicker';
 import { asleepSince, HERE, inParts, pickable, toItemOn, toItems, type ToItem, type ToMachine } from './toMachines';
 import { holdsImeEscape, isImeCompositionKey } from '@plannotator/ui/utils/commentSubmitKey';
 import { pickAssistant, useAssistantPicked, useAssistantReady } from '../assistant/assistantStore';
@@ -38,6 +38,7 @@ export function PhoneToSheet({
   machines,
   opensOn,
   checked,
+  locked,
   onAdd,
   aside,
   assistant,
@@ -61,6 +62,8 @@ export function PhoneToSheet({
   opensOn?: string;
   /** Sessions also picked (New message's other agents, swarm/useSwarmPicks.tsx): their rows carry the check too. */
   checked?: ReadonlySet<string>;
+  /** As ToPicker's `locked`. */
+  locked?: ReadonlySet<string>;
   /** Given: each running row not picked carries Add an agent's `+` at its end, which adds it beside To (swarm/useSwarmPicks.tsx). */
   onAdd?: (target: ComposeTarget, machine: string | null) => void;
   /** At the head's right end (New message's Swarm switch on a phone, swarm/useSwarmPicks.tsx). */
@@ -108,6 +111,7 @@ export function PhoneToSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hl]);
   const pick = (option: ToItem | undefined) => {
+    if (option && locked?.has(option.key)) return;
     if (option) pickAssistant(false);
     if (option?.type === 'start') onStart?.(option.start);
     else if (option?.type === 'session') onPick(option.row.target, option.machine.machine);
@@ -244,6 +248,7 @@ export function PhoneToSheet({
             // Where it lives, working, or when it started: what the computer's list says (toRowWhen.ts).
             const when = toRowWhen(target, parts);
             const asleep = item.machine.asleep;
+            const lockedRow = !!locked?.has(item.key);
             const state = parts && (asleep || busyWord(target)) ? <span className="ib-cp-stend" data-compose-state="">{asleep ? 'asleep' : busyWord(target)}</span> : null;
             const add = onAdd && !on && !asleep && (
               <button
@@ -275,9 +280,10 @@ export function PhoneToSheet({
                 highlighted={i >= 0 && i === hl}
                 // An asleep machine's agents can't take a message now: shown, as the sidebar shows them, not picked.
                 disabled={asleep}
-                end={check || (add ? <>{state}{add}</> : state)}
-                ariaLabel={`${agent}${target.label ? `, ${target.label},` : ''} in ${target.project.name}${toRowWhenSpoken(when)}`}
-                attrs={{ 'data-compose-session': target.session, 'data-compose-project': target.project.name, 'data-compose-session-machine': item.machine.key, 'data-session-label': target.label ? '' : undefined }}
+                end={lockedRow ? <><span className="ib-cp-stend">{TO_LOCKED}</span>{check}</> : check || (add ? <>{state}{add}</> : state)}
+                ariaLabel={`${agent}${target.label ? `, ${target.label},` : ''} in ${target.project.name}${toRowWhenSpoken(when)}${lockedRow ? `, ${TO_LOCKED.toLowerCase()}` : ''}`}
+                // Not `disabled`: it keeps its place in the Tab order, and focus.
+                attrs={{ ...(lockedRow ? { 'aria-disabled': 'true' } : {}), 'data-compose-session': target.session, 'data-compose-project': target.project.name, 'data-compose-session-machine': item.machine.key, 'data-session-label': target.label ? '' : undefined }}
                 onClick={() => pick(item)}
               />
             );

@@ -1571,7 +1571,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       {phone ? (
         <PhoneToSheet open={picker} host={dialogRef.current} groups={groups} selected={toSelected} start={toStart} onStart={pickStart} onPick={pickSession} onClose={closePicker} machines={toMachines} opensOn={toOpensOn} assistant={offersAssistant} />
       ) : (
-        picker && <ToPicker groups={groups} selected={toSelected} home={home} phone={false} start={toStart} onStart={pickStart} onPick={pickSession} onClose={closePicker} machines={toMachines} opensOn={toOpensOn} assistant={offersAssistant} />
+        picker && <ToPicker groups={groups} selected={toSelected} locked={swarm.locked} home={home} phone={false} start={toStart} onStart={pickStart} onPick={pickSession} onClose={closePicker} machines={toMachines} opensOn={toOpensOn} assistant={offersAssistant} />
       )}
       {launchChoice.menu()}
       {startsIn.menu()}

@@ -52,6 +52,7 @@ export function ToPicker({
   machines,
   opensOn,
   checked,
+  locked,
   includeWorkers,
   assistant,
   give,
@@ -73,6 +74,8 @@ export function ToPicker({
   opensOn?: string;
   /** Sessions also picked (New message's other agents, swarm/useSwarmPicks.tsx): their rows carry the check too. */
   checked?: ReadonlySet<string>;
+  /** Sessions the message names while its words start a swarm: they stay checked, a press does nothing, and the row's end says why. */
+  locked?: ReadonlySet<string>;
   includeWorkers?: boolean;
   /**
    * Offer "Inbox assistant" (while it is on): only a plain New message's To. Never New review, a PR hand-off, a Board
@@ -129,6 +132,7 @@ export function ToPicker({
     onClose();
   };
   const pick = (option: ToItem | undefined) => {
+    if (option && locked?.has(option.key)) return;
     if (option) pickAssistant(false);
     if (option?.type === 'start') onStart?.(option.start);
     else if (option?.type === 'session') onPick(option.row.target, option.machine.machine);
@@ -344,6 +348,8 @@ export function ToPicker({
           const chosenRow = toItemOn(item, selected, typing) || !!checked?.has(item.key);
           // An asleep machine's agents can't take a message now: shown, as the sidebar shows them, not picked.
           const asleep = item.machine.asleep;
+          // Still one the arrows reach, so its reason is heard.
+          const lockedRow = !!locked?.has(item.key);
           // A computer's row leads with the session's name, as the sidebar names it (sessionNames.tsx); none: as before.
           const name = phone ? null : nameOf(target);
           const cloud = isCloudTarget(target);
@@ -353,11 +359,12 @@ export function ToPicker({
           return (
             <div
               key={item.key}
-              {...(asleep ? { role: 'option' as const, 'aria-selected': false, 'aria-disabled': 'true' as const } : props)}
+              {...(asleep ? { role: 'option' as const, 'aria-selected': false } : props)}
+              aria-disabled={asleep || lockedRow || undefined}
               aria-label={
                 (name
                   ? `${name}, ${cloud ? 'cloud agent' : `${hostLabel(target.host, target.runtime)} in ${target.project.name}, ${folder}${tail ? `, ${tail}` : ''}`}${toRowWhenSpoken(when)}`
-                  : `${hostLabel(target.host, target.runtime)}${target.label ? `, ${target.label},` : ''} in ${target.project.name}, ${folder}${target.place ? `, ${target.place.line}` : started ? `, started ${started}` : ''}`) + placeSuffix(places.get(target.session))
+                  : `${hostLabel(target.host, target.runtime)}${target.label ? `, ${target.label},` : ''} in ${target.project.name}, ${folder}${target.place ? `, ${target.place.line}` : started ? `, started ${started}` : ''}`) + placeSuffix(places.get(target.session)) + (lockedRow ? `, ${TO_LOCKED.toLowerCase()}` : '')
               }
               className={`ib-cp-opt${on ? ' ib-hl' : ''}`}
               data-compose-session={target.session}
@@ -423,7 +430,8 @@ export function ToPicker({
                   </Tip>
                 </>
               )}
-              <span className="ib-cp-check" aria-hidden="true" data-compose-state={(parts || target.inbox_off) && !chosenRow ? '' : undefined}>
+              <span className="ib-cp-check" aria-hidden="true" data-compose-state={lockedRow || ((parts || target.inbox_off) && !chosenRow) ? '' : undefined}>
+                {lockedRow && TO_LOCKED}
                 {chosenRow ? <Icon name="check" size={15} /> : parts ? (asleep ? 'asleep' : busyWord(target)) : target.inbox_off ? INBOX_OFF_LABEL : null}
               </span>
             </div>
@@ -443,6 +451,9 @@ export interface ToGive {
   /** Nothing is running and nothing can start, or not known yet. */
   none: string;
 }
+
+/** Why a row can't be unticked (`locked`). */
+export const TO_LOCKED = 'Named in the message';
 
 /** What happens when a card is given to this agent now. */
 export const giveStateWords = (target: ComposeTarget, asleep: boolean): string | null =>

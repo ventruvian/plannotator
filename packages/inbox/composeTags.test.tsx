@@ -388,47 +388,100 @@ test.skipIf(!hasDom).each(SURFACES)("%s, Swarm %s: an added agent taken out in T
   expect((await send()).tags).toEqual([CODEX, PI]);
 });
 
-test.skipIf(!hasDom).each([['a computer', false], ['a phone', true]])('%s, the badge on: a named agent taken out in To is asked, and Add instead makes it a member again', async (_, phone) => {
+/** That agent's row in the open list. */
+const rowOf = (session: string) => document.querySelector<HTMLElement>(`[data-compose-session="${session}"]`)!;
+/** Enter on it: from the filter on a computer, on the row itself on a phone. */
+function enterOn(session: string, phone: boolean) {
+  const press = (el: HTMLElement, key: string) => act(() => void el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+  if (phone) {
+    // Tab reaches it, so its reason is heard (the DOM here would focus any element).
+    expect(rowOf(session).getAttribute('tabindex')).toBe('0');
+    return press(rowOf(session), 'Enter');
+  }
+  const filter = document.querySelector<HTMLInputElement>('[data-compose-picker] input')!;
+  for (let i = 0; i < 9 && filter.getAttribute('aria-activedescendant') !== rowOf(session).id; i++) press(filter, 'ArrowDown');
+  expect(filter.getAttribute('aria-activedescendant')).toBe(rowOf(session).id);
+  press(filter, 'Enter');
+}
+const DEVICES = [['a computer', false], ['a phone', true]] as const;
+
+test.skipIf(!hasDom).each(DEVICES)("%s, the badge on: a named agent is a member, To's own too, and its row can't be unticked and says why", async (_, phone) => {
   adoptSwarmOn(true);
-  await open({ session: 'ses_claude' }, phone);
-  await tag('/swarm Split this with ', 'co', 'ses_codex');
-  await tag(`${words().value} and `, 'pi', 'ses_pi');
-  await until(() => inTo().includes('Pi'), 'both members');
+  await open({}, phone);
+  await tag('/swarm ', 'pi', 'ses_pi');
+  await tag(`${words().value} and `, 'co', 'ses_codex');
+  await until(() => inTo().includes('Codex'), 'both members');
   expect(line()).toBeNull();
-  await flipInTo('ses_codex', phone);
-  await until(() => line() === 'ask', 'the line');
-  expect(says()).toBe('Asks Codex and Pi');
-  expect(inTo()).not.toMatch(/Codex|Pi/);
-  instead('add');
-  expect(line()).toBeNull();
-  expect(inTo()).toContain('Codex');
-  await flipInTo('ses_pi', phone);
-  await until(() => line() === 'ask', 'the line again');
-  expect((await send()).tags).toEqual([CODEX, PI]);
+  click(inDialog(phone ? '[data-compose-to]' : '[data-compose-to-several]'));
+  await until(() => rowOf('ses_pi') !== null, 'the list');
+  const before = inTo();
+  for (const session of ['ses_pi', 'ses_codex']) {
+    expect(rowOf(session).getAttribute('aria-disabled')).toBe('true');
+    expect(rowOf(session).textContent).toContain('Named in the message');
+    expect(rowOf(session).getAttribute('aria-label')).toContain('named in the message');
+    expect(rowOf(session).querySelector('.ib-cp-check svg, .ib-sheet-check')).not.toBeNull();
+    click(rowOf(session));
+    enterOn(session, phone);
+    expect(inTo()).toBe(before);
+  }
+  expect(rowOf('ses_claude').getAttribute('aria-disabled')).toBeNull();
+  if (phone) click(document.querySelector('[data-sheet-scrim]'));
+  const body = await send();
+  expect(body.to).toMatchObject({ session: 'ses_pi' });
+  expect(body.tags).toEqual([{ ...CODEX, mode: 'add' }]);
 });
 
-test.skipIf(!hasDom)('the badge on, one agent named and taken out: Send to it instead sends to it alone, and Ask instead takes that back', async () => {
+test.skipIf(!hasDom).each(DEVICES)('%s, the badge on: an agent added with + and not named is taken out as before', async (_, phone) => {
   adoptSwarmOn(true);
-  await open({ session: 'ses_claude' });
-  await tag('/swarm Over to ', 'co', 'ses_codex');
+  await open({ session: 'ses_claude' }, phone);
+  await tag('/swarm ', 'co', 'ses_codex');
   await until(() => inTo().includes('Codex'), 'a member');
-  await flipInTo('ses_codex', false);
+  await flipInTo('ses_pi', phone);
+  await until(() => inTo().includes('Pi'), 'Pi added');
+  await flipInTo('ses_pi', phone);
+  await until(() => !inTo().includes('Pi'), 'Pi out');
+  expect((await send()).tags).toEqual([{ ...CODEX, mode: 'add' }]);
+});
+
+test.skipIf(!hasDom).each([['a computer, Add', false, 'add'], ['a computer, Ask', false, 'ask'], ['a phone, Add', true, 'add']] as const)('%s: the choice made before the badge is back when the badge is off again, whatever To became meanwhile', async (_, phone, mode) => {
+  adoptSwarmOn(true);
+  canStart = true;
+  await open({ draft: draftOf('', { to: null, project: null }) }, phone);
+  await tag('', 'pi', 'ses_pi');
+  await tag(`${words().value} and `, 'co', 'ses_codex');
+  await until(() => line() === 'ask', 'the line');
+  if (mode === 'add') instead('add');
+  await type(`/swarm ${words().value}`);
+  await until(() => line() === null, 'members');
+  if (phone) {
+    // A phone's list lets a new session take To's place beside several.
+    click(inDialog('[data-compose-to]'));
+    await until(() => document.querySelector('[data-compose-start="claude-code"]') !== null, 'a new session');
+    click(document.querySelector('[data-compose-start="claude-code"]'));
+  } else await flipInTo('ses_claude', false);
+  await until(() => inTo().includes('Claude Code'), 'Claude Code in To');
+  await type(words().value.replace('/swarm ', ''));
+  await until(() => line() !== null, 'the line again');
+  expect(line()).toBe(mode);
+  expect(inTo().includes('Codex')).toBe(mode === 'add');
+});
+
+test.skipIf(!hasDom).each(DEVICES)('%s: the badge turned on under Send to it instead: it alone gets the message still, and Ask instead makes it a member beside To', async (_, phone) => {
+  adoptSwarmOn(true);
+  await open({ session: 'ses_claude' }, phone);
+  await tag('Over to ', 'co', 'ses_codex');
   await until(() => line() === 'ask', 'the line');
   instead('handoff');
+  await type(`/swarm ${words().value}`);
   expect(line()).toBe('handoff');
   expect(inTo()).not.toContain('Claude Code');
   instead('ask');
-  expect(line()).toBe('ask');
-  expect(inTo()).not.toContain('Codex');
+  expect(line()).toBeNull();
+  expect(inTo()).toContain('Claude Code in ledger and Codex in ledger');
+  await type(words().value.replace('/swarm ', ''));
+  await until(() => line() === 'ask', 'asked without the badge');
   instead('handoff');
-  // A second name ends it, and both are asked: neither is back in To unasked for.
-  const one = words().value;
-  await tag(`${one} or `, 'pi', 'ses_pi');
-  await until(() => says() === 'Asks Codex and Pi', 'both asked');
-  expect(inTo()).toContain('Claude Code');
-  await type(one);
-  await until(() => offers().includes('handoff'), 'one named');
-  instead('handoff');
+  await type(`/swarm ${words().value}`);
   const body = await send();
   expect(body.to).toMatchObject({ session: 'ses_codex' });
   expect(body).not.toHaveProperty('tags');
@@ -491,17 +544,21 @@ test.skipIf(!hasDom).each(SURFACES)("%s, Swarm %s: another agent chosen in To: t
   expect(body.tags).toEqual([CODEX]);
 });
 
-test.skipIf(!hasDom).each([['another agent', '[data-compose-session="ses_claude"]'], ['a new session', '[data-compose-start="claude-code"]']])('the badge on: a named agent whose place in To %s takes is asked, not a member beside it', async (_, row) => {
+test.skipIf(!hasDom).each([['another agent', '[data-compose-session="ses_claude"]', false], ['a new session', '[data-compose-start="claude-code"]', false], ['a new session', '[data-compose-start="claude-code"]', true]] as const)("the badge on: To's own named agent stays a member beside %s that takes its place", async (_, row, phone) => {
   adoptSwarmOn(true);
   canStart = true;
-  await open({ draft: draftOf('', { to: null, project: null }) });
+  await open({ draft: draftOf('', { to: null, project: null }) }, phone);
   await tag('/swarm ', 'pi', 'ses_pi');
   await until(() => inTo().includes('Pi'), 'Pi in To');
   click(inDialog('[data-compose-to]'));
   await until(() => document.querySelector(row) !== null, "the row in To's list");
+  // The one agent in To is locked in its own list too.
+  click(rowOf('ses_pi'));
+  expect(rowOf('ses_pi').getAttribute('aria-disabled')).toBe('true');
   click(document.querySelector(row));
-  await until(() => says() === 'Asks Pi', 'Pi asked');
-  expect(inDialog('[data-compose-to-several]')).toBeNull();
+  await until(() => inDialog('[data-swarm-to]') !== null, 'two agents');
+  expect(line()).toBeNull();
+  expect((await send()).tags).toEqual([{ ...PI, mode: 'add' }]);
 });
 
 test.skipIf(!hasDom)("To's first of several taken out while its name stands: the next one is To, and it is asked", async () => {
@@ -580,6 +637,14 @@ test.skipIf(!hasDom)('a reopened draft: an agent taken out in To is asked, and t
   await until(() => posts.some((p) => p.path.includes('/drafts/')), 'the save');
   expect(posts.findLast((p) => p.path.includes('/drafts/'))!.body.tags).toEqual([{ session: 'ses_codex', label: 'Codex' }]);
   expect((await send()).tags).toEqual([CODEX]);
+});
+
+test.skipIf(!hasDom).each(DEVICES)('%s: a draft reopened with the badge on: the agents its words name are members, with no line', async (_, phone) => {
+  adoptSwarmOn(true);
+  await open({ draft: draftOf('/swarm Split it with @Codex and @Pi', { tags: [{ session: 'ses_codex', label: 'Codex' }, { session: 'ses_pi', label: 'Pi' }] }) }, phone);
+  await until(() => inTo().includes('Pi'), 'members');
+  expect(line()).toBeNull();
+  expect((await send()).tags).toEqual([{ ...CODEX, mode: 'add' }, { ...PI, mode: 'add' }]);
 });
 
 test.skipIf(!hasDom).each([
