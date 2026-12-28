@@ -537,13 +537,38 @@ export function filterLaunchProjects(projects: readonly LaunchProject[], query: 
 }
 
 /** A folder picked in To that is no project yet (Another folder…, Create a folder), as a draft keeps it (D8): the pick itself. */
-export function keptStart(start: (ComposeStart & { machine: string | null }) | null): InboxDraftStart | null {
+function keptStart(start: (ComposeStart & { machine: string | null }) | null): InboxDraftStart | null {
   if (!start?.folder) return null;
   return {
     agent: start.agent,
     machine: start.machine,
     folder: start.folder,
     name: start.project.name,
+    ...(start.create ? { create: true as const } : {}),
+    ...(start.clone ? { clone: { url: start.clone.url, ...(start.clone.branch ? { branch: start.clone.branch } : {}) } } : {}),
+  };
+}
+
+/**
+ * Where a draft's message goes: the project of the agent in To or that a new session would start in, not the start
+ * itself (reopened, To is chosen again), else `otherwise`. A folder that is no project yet (Another folder…, Create a
+ * folder) is its path (absolute when that machine's `home` is known) and name, and is kept as the pick itself too, so
+ * it comes back (D8).
+ */
+export function draftPlace(target: ComposeTarget | null, start: (ComposeStart & { machine: string | null }) | null, home: string | null, otherwise: InboxDraft['project']): Pick<InboxDraft, 'project' | 'start'> {
+  if (target) return { project: { id: target.project.id, root: target.project.root, name: target.project.name } };
+  const kept = keptStart(start);
+  if (start?.folder) return { project: { id: null, root: untildePath(start.folder, home), name: start.project.name }, ...(kept ? { start: kept } : {}) };
+  return { project: start && !start.scratch ? { id: start.project.id, root: start.project.root, name: start.project.name } : otherwise };
+}
+
+/** The start as a Send names it: in a new scratch folder, in a folder (made or cloned first), or in a project. */
+export function sentStart(start: ComposeStart) {
+  if (start.scratch) return { agent: start.agent, scratch: true as const };
+  if (!start.folder) return { agent: start.agent, project_id: start.project.id };
+  return {
+    agent: start.agent,
+    folder: start.folder,
     ...(start.create ? { create: true as const } : {}),
     ...(start.clone ? { clone: { url: start.clone.url, ...(start.clone.branch ? { branch: start.clone.branch } : {}) } } : {}),
   };

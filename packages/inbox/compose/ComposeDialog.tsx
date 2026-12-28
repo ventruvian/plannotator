@@ -98,10 +98,10 @@ import {
   scratchFolderOf,
   scratchProject,
   folderProject,
-  untildePath,
+  sentStart,
   SCRATCH_PICK,
   sendThreadName,
-  keptStart,
+  draftPlace,
   aroundMentions, topicWords,
   threadNameStateOf,
   type ThreadNameState,
@@ -762,16 +762,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
         to: start
           ? {
               launch: {
-                ...(start.scratch
-                  ? { agent: start.agent, scratch: true as const }
-                  : start.folder
-                    ? {
-                        agent: start.agent,
-                        folder: start.folder,
-                        ...(start.create ? { create: true as const } : {}),
-                        ...(start.clone ? { clone: { url: start.clone.url, ...(start.clone.branch ? { branch: start.clone.branch } : {}) } } : {}),
-                      }
-                    : { agent: start.agent, project_id: start.project.id }),
+                ...sentStart(start),
                 // The press is the consent, to what it was offered: the server refuses a folder that changed since.
                 ...(trust ? { trust: { folder: trust.folder, facts: trustFacts } } : {}),
                 ...launchChoice.send,
@@ -890,21 +881,11 @@ export function ComposeDialog(props: ComposeDialogProps) {
   /** A draft save's input: what is written now, against `base` (the draft's `updated_at` this dialog knows). */
   const draftInput = (base: string | null) => {
     const to = viaAssistant ? ASSISTANT_DRAFT_TO : target ? draftTo(target) : chosen && draft?.to?.session === chosen ? draft.to : null;
-    // A draft keeps the project a new session would start in, not the start itself: reopened, To is chosen again.
-    const project = target
-      ? { id: target.project.id, root: target.project.root, name: target.project.name }
-      : start?.folder
-        ? // A folder picked in "Another folder…" is no project yet: its path (absolute when that machine's home is known) and name.
-          { id: null, root: untildePath(start.folder, startHome), name: start.project.name }
-      : start && !start.scratch
-        ? { id: start.project.id, root: start.project.root, name: start.project.name }
-      : (draft?.project ?? (current?.root ? { id: current.id, root: current.root, name: current.name ?? current.root } : null));
+    const place = draftPlace(target, start, startHome, draft?.project ?? (current?.root ? { id: current.id, root: current.root, name: current.name ?? current.root } : null));
     // A long paste keeps where it goes back in the words, so a reopened draft still offers Put back.
     const pasted = new Map(files.pastedDraft(body).map((file) => [file.upload_id, file]));
     const draftFiles = uploadIds.map((id) => pasted.get(id) ?? id);
-    // A folder that is no project yet (Another folder…, Create a folder) is kept as the pick itself, so it comes back (D8).
-    const kept = target ? null : keptStart(start);
-    return { body, mentions: mentions.standing, tags: tags.save(body), to, project, files: draftFiles, base, thread_name: threadName, ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}), ...co.draft, ...(choices ? { coordinator_welcome: choices } : {}), ...(kept ? { start: kept } : {}), ...startsIn.draft };
+    return { body, mentions: mentions.standing, tags: tags.save(body), to, ...place, files: draftFiles, base, thread_name: threadName, ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}), ...co.draft, ...(choices ? { coordinator_welcome: choices } : {}), ...startsIn.draft };
   };
   const save = async (base?: string | null): Promise<DraftView | null> => {
     if (empty) return null;
