@@ -46,15 +46,16 @@ export function getExtraMarkdownExtensions(): string[] {
  *
  * `allowFragment` mirrors the two call sites this replaced: markdown links
  * accept a trailing `#fragment` (stripped by the caller before navigating),
- * wiki-link targets do not.
+ * wiki-link targets do not. `wikiLink`: a wiki-link names a note, so `[[archive.org]]`
+ * is the note `archive.org.md`, as it was before `.org` was a document.
  */
 export function hasLinkedDocExtension(
 	target: string,
-	options?: { allowFragment?: boolean },
+	options?: { allowFragment?: boolean; wikiLink?: boolean },
 ): boolean {
 	const trimmed = target.trim();
 	const path = options?.allowFragment ? trimmed.replace(/#.*$/, "") : trimmed;
-	if (BUILTIN_LINKED_DOC_REGEX.test(path) || LINKED_ORG_FILE_REGEX.test(path)) return true;
+	if (BUILTIN_LINKED_DOC_REGEX.test(path) || (!options?.wikiLink && LINKED_ORG_FILE_REGEX.test(path))) return true;
 	const lower = path.toLowerCase();
 	return extraExtensions.some((ext) => lower.endsWith(ext));
 }

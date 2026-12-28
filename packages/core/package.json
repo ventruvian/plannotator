@@ -68,6 +68,7 @@
     "./inbox-push-vectors": "./inbox-push-vectors.ts",
     "./inline-markdown": "./inline-markdown.ts",
     "./markdown-blocks": "./markdown-blocks.ts",
+    "./asciidoc-blocks": "./asciidoc-blocks.ts",
     "./markdown-footnotes": "./markdown-footnotes.ts",
     "./contract/door.json": "./contract/door.json",
     "./contract/words.json": "./contract/words.json",

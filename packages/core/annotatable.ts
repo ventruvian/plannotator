@@ -30,7 +30,7 @@
  * AsciiDoc is a FOURTH FAMILY, wired the same way as diagrams: plain UTF-8
  * text everywhere on the server, `renderAs: "asciidoc"` on /api/plan and
  * /api/doc, and the editor parses it with the AsciiDoc block parser
- * (`packages/ui/utils/asciidocParser.ts`) instead of the markdown one.
+ * (`packages/core/asciidoc-blocks.ts`) instead of the markdown one.
  * `documentRenderKindForPath` covers both families. AsciiDoc has no
  * frontmatter, so `shouldStripFrontmatter` returns false for it.
  *

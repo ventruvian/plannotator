@@ -1150,7 +1150,7 @@ export const AttachmentPane = forwardRef<AttachmentPaneHandle, AttachmentPanePro
     focusLinkedBack.current = false;
   }, [attachment.id, effectiveVersion]);
   // The page the route names: back to one already in the stack, or read and pushed.
-  const linkedRequest = isHtml || kind === 'markdown' ? (props.linked ?? null) : null;
+  const linkedRequest = isHtml || linksLikeMarkdown(kind, attachment.name) ? (props.linked ?? null) : null;
   useEffect(() => {
     if (!linkedRequest) {
       setLinkedStack([]);
@@ -1201,8 +1201,8 @@ export const AttachmentPane = forwardRef<AttachmentPaneHandle, AttachmentPanePro
   }, [linkedTop, view]);
   // A fragment a link named on an attached Markdown file (`notes.md#setup`): scrolled once the file is drawn.
   useEffect(() => {
-    if (kind === 'markdown' && view && linkFragment?.id === attachment.id && !linkedTop) viewerRef.current?.scrollToAnchor?.(linkFragment.hash);
-  }, [kind, view, linkFragment, attachment.id, linkedTop]);
+    if (linksLikeMarkdown(kind, attachment.name) && view && linkFragment?.id === attachment.id && !linkedTop) viewerRef.current?.scrollToAnchor?.(linkFragment.hash);
+  }, [kind, view, linkFragment, attachment.id, attachment.name, linkedTop]);
   // A fragment is replayed once: cleared after the page had time to take it, so a remount does not scroll again and the same #hash works twice.
   useEffect(() => {
     if (!linkFragment || linkFragment.id !== attachment.id || !view) return;

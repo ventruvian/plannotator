@@ -62,14 +62,19 @@ import { byteRangeResponse, decideByteRange, handleRangeStream } from "./inbox-b
 import { InboxError } from "@plannotator/shared/inbox/schema";
 import { parseDiagramAnchor } from "@plannotator/core/diagram-anchor";
 import { documentRenderKindForPath } from "@plannotator/core/annotatable";
+import { parseAsciidocToBlocks } from "@plannotator/core/asciidoc-blocks";
 import type { InboxStore } from "@plannotator/shared/inbox/store";
 import { deleteOldArchived, oldArchivedPreview } from "./inbox-old-archived";
 import { createHtmlAssetRegistry } from "./html-assets";
 import { listingHash, withApprovalStates } from "./inbox-attachment-approval";
 import { MAX_REVIEW_IMAGE_PREVIEW_BYTES, MAX_REVIEW_IMAGE_PREVIEW_PIXELS } from "@plannotator/shared/diff-paths";
 
-/** The pictures an AsciiDoc file names (`image::a.png[]`, `image:a.png[]`), written as the Markdown its window draws them from (`asciidocParser.ts`), which the image reader checks. */
-const asciidocImagesAsMarkdown = (text: string): string => [...text.matchAll(/image::?([^:\s[][^[\s]*)\[/g)].map((image) => `![](${image[1]})`).join("\n");
+/** The text the image reader checks a picture against: Markdown as it is, AsciiDoc as the Markdown its window draws (without its listings). */
+const shownAsMarkdown = (text: string, asciidoc: boolean): string =>
+  asciidoc ? parseAsciidocToBlocks(text).filter((block) => block.type !== "code").map((block) => block.content).join("\n\n") : text;
+
+/** An AsciiDoc file: its window draws it as a document, with a Markdown file's pictures and links. */
+const isAsciidoc = (attachment: Pick<InboxAttachment, "kind" | "name">): boolean => attachment.kind === "text" && documentRenderKindForPath(attachment.name) === "asciidoc";
 
 const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -393,8 +398,7 @@ export function createInboxAttachmentRoutes(context: InboxAttachmentRoutesContex
       if (req.method !== "GET" && req.method !== "HEAD") return json({ error: "Use GET or HEAD." }, 405);
       if (crossSite(req)) return json(CROSS_SITE_BODY, 403);
       const { attachment, message } = attachmentOf(markdownImage[1]!);
-      const asciidoc = attachment.kind === "text" && documentRenderKindForPath(attachment.name) === "asciidoc";
-      if (attachment.kind !== "markdown" && !asciidoc) throw new InboxError("validation_error", "Only Markdown and AsciiDoc attachments show inline images.");
+      if (attachment.kind !== "markdown" && !isAsciidoc(attachment)) throw new InboxError("validation_error", "Only Markdown and AsciiDoc attachments show inline images.");
       const project = store.project(message.project_id);
       if (!project) throw new InboxError("project_not_found", "The attachment's project is gone.");
       // A cloud agent's Markdown file: the pictures it names are never read from this computer.
@@ -403,7 +407,7 @@ export function createInboxAttachmentRoutes(context: InboxAttachmentRoutesContex
       const page = document === null ? null : await readInboxLinkedPage(attachment.path, document, "markdown");
       const body = page?.text ?? (await readVersion(store, attachment, versionOf(url))).toString("utf8");
       return inboxImageResponse(req, await readInboxMessageImageAsync({
-        body: asciidoc && !page ? asciidocImagesAsMarkdown(body) : body,
+        body: shownAsMarkdown(body, !page && isAsciidoc(attachment)),
         root: project.root,
         base: dirname(page?.path ?? attachment.path),
         path: url.searchParams.get("path"),
@@ -476,7 +480,7 @@ export function createInboxAttachmentRoutes(context: InboxAttachmentRoutesContex
       const { attachment, message } = attachmentOf(linked[1]!);
       // A cloud agent's page shows no picture from outside its own folder (inbox-no-local-reads.ts).
       const ownOnly = isInboxCloudAuthor(message.author);
-      const kind = readInboxAttachmentKind(attachment.kind);
+      const kind = isAsciidoc(attachment) ? "markdown" : readInboxAttachmentKind(attachment.kind);
       if (kind !== "html" && kind !== "markdown") {
         throw new InboxError("attachment_not_html", `${attachment.name} is not an HTML or Markdown document.`);
       }

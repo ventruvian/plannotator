@@ -30,6 +30,8 @@ describe("hasLinkedDocExtension", () => {
 		for (const address of ["mailto:ada@gnu.org", "https://orgmode.org", "//orgmode.org", "irc://irc.gnu.org"]) {
 			expect(hasLinkedDocExtension(address, { allowFragment: true }), address).toBe(false);
 		}
+		// `[[archive.org]]` is the note archive.org.md.
+		expect(hasLinkedDocExtension("archive.org", { wikiLink: true })).toBe(false);
 		// Every other format keeps its answer; its callers check the scheme.
 		expect(hasLinkedDocExtension("https://example.com/notes.md")).toBe(true);
 	});

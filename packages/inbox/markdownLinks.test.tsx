@@ -131,3 +131,8 @@ test.skipIf(!hasDom)('a link in an AsciiDoc file to a file that is not attached 
   expect(click.defaultPrevented).toBe(true);
   expect(host!.textContent).toContain('setup.adoc is not attached to this thread.');
 });
+
+test.skipIf(!hasDom)('a Markdown file an AsciiDoc file links to opens over it', async () => {
+  await mount('peer.md', { ...attachment, path: '/work/api/docs/guide.adoc', name: 'guide.adoc', kind: 'text' }, '= Guide\n\nSee link:peer.md[the notes].\n');
+  expect((await waitFor(() => host!.querySelector('.ib-linkeddoc h1'))).textContent).toContain('Peer notes');
+});

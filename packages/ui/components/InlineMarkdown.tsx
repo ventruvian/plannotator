@@ -1319,7 +1319,7 @@ export const InlineMarkdown: React.FC<{
       // targets are opaque doc ids, not paths. null → today's rendering.
       const resolution = resolveLinkedDoc?.(target) ?? null;
       const display = resolution?.label || storedLabel || target;
-      const targetPath = hasLinkedDocExtension(target)
+      const targetPath = hasLinkedDocExtension(target, { wikiLink: true })
         ? target
         : `${target}.md`;
 
