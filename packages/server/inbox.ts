@@ -9615,8 +9615,8 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     live,
     // New message's Ship it (inbox-ship-it.ts): the thread starts shipping.
     shipIt: { started: (message) => shipIt.started(message) },
-    // New message's other agents, resolved as a reply's tags (this computer's and a linked one's), each with its mode.
-    otherAgents: { unnamed: swarmOn, resolve: (value) => tagsByMode(value, farTags.targets(value, live.tagTargets), hostAgentName, false).tags },
+    // New message's other agents, resolved as a reply's tags (this computer's and a linked one's, its agents read first), each with its mode.
+    otherAgents: { unnamed: swarmOn, resolve: (value) => farTags.prepare(value).then(() => tagsByMode(value, farTags.targets(value, live.tagTargets), hostAgentName, false).tags) },
     resolveProject,
     readBody: (req) => readBody(req),
     json,

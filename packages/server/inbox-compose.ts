@@ -105,7 +105,7 @@ export function createInboxCompose(options: {
    * are (this computer's and a linked one's; `mode` ask or add). One the words name (`@label`) is taken as in a reply;
    * one they don't name only while `unnamed` (Swarm is on, experimental, inbox-swarm-route.ts). Absent: `tags` is refused.
    */
-  otherAgents?: { unnamed: () => boolean; resolve: (value: unknown) => InboxTag[] };
+  otherAgents?: { unnamed: () => boolean; resolve: (value: unknown) => Promise<InboxTag[]> };
   /** A folder to its project (realpath, git toplevel), created on first use: send_message's resolver. */
   resolveProject: (path: string) => Promise<InboxProject>;
   readBody: (req: Request) => Promise<Record<string, unknown>>;
@@ -305,7 +305,7 @@ export function createInboxCompose(options: {
     if (Array.isArray(others) && !options.otherAgents!.unnamed() && standingReplyDraftTags(String(body.body ?? ""), others).length < others.length) {
       throw new InboxError("validation_error", "tags: while Swarm is off, a New message takes only the agents its words name: each with a `label`, and `@label` in `body`.", { field: "tags" });
     }
-    const picks = others === null ? [] : options.otherAgents!.resolve(others).filter((tag) => tag.session !== target.session);
+    const picks = others === null ? [] : (await options.otherAgents!.resolve(others)).filter((tag) => tag.session !== target.session);
     const root = placeOf(target.root, target.session, store.lastThreadsBySession());
     if (root === null) throw new InboxError("session_not_live", "That session has not said where it works yet; try again in a moment.");
     const project = prepared ? prepared.project : ownProject ? ownProject : target.root !== null ? await options.resolveProject(root) : store.projectByRoot(root);

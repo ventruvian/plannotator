@@ -8,7 +8,8 @@
  * join line; the added agent shown with no computer or with A's, or as joined before it joined; its far join (sent from
  * B, as `plannotator inbox swarm join` there sends it) not making it a member on A; Remove leaving it in the members,
  * the status or the ghost thread's "to everyone"; Undo not putting it back; B asleep: the add dropped instead of held,
- * or handed twice once B is back; anything draft-like (a reply draft, a compose draft) sent to B through A's outbox.
+ * or handed twice once B is back; anything draft-like (a reply draft, a compose draft) sent to B through A's outbox;
+ * a New message with an agent of B refused as "not live" because A had not read B's agents yet.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -271,4 +272,26 @@ describe("Swarm's Add an agent and Remove for an agent on a linked computer, two
       b.stop();
     }
   }, 240_000);
+
+  test("a New message's other agent on Laptop is woken there, though nothing on Studio read Laptop's agents yet", async () => {
+    const [a, b] = [await start(dataDir("studio-new")), await start(dataDir("laptop-new"))];
+    const claude = new Poller(() => a, CLAUDE, project("harbor-new"));
+    const pi = new Poller(() => b, FAR_PI, project("ledger-new"));
+    try {
+      const offered = (await press(b, "/api/inbox/machines/offer", {})).json;
+      expect((await press(a, "/api/inbox/machines/link", { link: offered.link, address: at(b), back: at(a) })).status).toBe(201);
+      const laptop = (await get(b, "/api/inbox/health")).inbox_id as string;
+      await waitFor("Laptop takes tags across on Studio", async () => ((await get(a, "/api/inbox/machines")).machines as Json[]).find((m) => m.id === laptop)?.marks?.includes("tag-across"), 30_000);
+      claude.start();
+      pi.start();
+      await waitFor("both agents polled", () => claude.polls > 0 && pi.polls > 0, 15_000);
+      const sent = await press(a, "/api/inbox/messages", { to: CLAUDE, body: "Price the berths with @Pi", idempotency_key: "new-with-pi", tags: [{ ...FAR_PI, machine: laptop, label: "Pi", mode: "add" }] });
+      expect(sent.status, JSON.stringify(sent.json)).toBe(200);
+      expect(await pi.wake(sent.json.thread_id as string)).toMatchObject({ added: true });
+    } finally {
+      for (const poller of [claude, pi]) await poller.stop().catch(() => {});
+      a.stop();
+      b.stop();
+    }
+  }, 120_000);
 });

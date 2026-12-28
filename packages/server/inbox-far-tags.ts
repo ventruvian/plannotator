@@ -256,7 +256,7 @@ export function createInboxFarTags(deps: FarTagsDeps) {
   };
 
   /**
-   * Before the reply route resolves its tags: a far session its computer's agents (as last read) do not list is read
+   * Before the reply route, or New message's, resolves its tags: a far session its computer's agents (as last read) do not list is read
    * there once more, so a computer that restarted since the `@` list opened is not refused as "not live".
    */
   const prepare = async (value: unknown): Promise<void> => {
