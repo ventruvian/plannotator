@@ -632,6 +632,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     } else dialog.setAttribute('open', '');
     const time = left.current?.at; // Reopened after a refusal: its time is picked again.
     if (time) putBackComposeLater(time);
+    if (left.current && trustInfoOpen) trustChangedAt.current = Date.now(); // Its changed folder is shown only now.
     // A plain New message starts on To (empty: the person picks first); a draft or "Message <host>" starts in the message.
     if (!box && !left.current && (opening.focus === 'to' || (phone && co.on)) && toRef.current) {
       toRef.current.focus();

@@ -332,6 +332,7 @@ packages/inbox/thread/putAway.test.tsx
 packages/inbox/thread/putAwayBrowsers.test.tsx
 packages/inbox/thread/putAwayPane.test.tsx
 packages/inbox/compose.test.tsx
+packages/inbox/composeSendCloses.test.tsx
 packages/inbox/decisionAsk.test.tsx
 packages/inbox/decisionData.test.tsx
 packages/inbox/settingsStorageActivity.test.tsx

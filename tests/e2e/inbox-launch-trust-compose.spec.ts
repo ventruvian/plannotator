@@ -35,6 +35,8 @@ const shots = resolve(process.env.LAUNCH_TRUST_COMPOSE_SHOTS_DIR ?? join(repo, '
 
 const CIRCLE = '[data-compose-trust-circle]';
 const DETAILS = '[data-compose-trust-ask]';
+/** The dialog closed with its Send, which was refused: the toast's Reopen draws it again. */
+const reopen = (page: Page) => page.locator('[data-toast-action]', { hasText: 'Reopen' }).click();
 const SEND = '[data-compose-send]';
 const GIT_ENV = (home: string) => ({ PATH: '/usr/bin:/bin', HOME: home, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' });
 const CONFIG_TEXT = '{\n  "numStartups": 41,\n  "oauthAccount": {"emailAddress": "person@example.com"},\n  "tipsShown": 1.50\n}\n';
@@ -293,6 +295,7 @@ test('the folder changed after its reading: nothing is saved or sent, the detail
   const refused = sendAnswer(page);
   await d.locator(SEND).click();
   expect((await refused).status()).toBe(409);
+  await reopen(page);
   await expect(d.locator(`${DETAILS} p span`)).toHaveText(['Runs 1 hook']);
   await expect(d.locator(`${DETAILS} [data-compose-error]`)).toContainText('This folder changed.');
   await expect(d.locator(CIRCLE)).toHaveAttribute('data-warning', '');
@@ -324,6 +327,7 @@ test('a config that is not JSON: nothing is sent, the words stay, and it works o
   const refused = sendAnswer(page);
   await d.locator(SEND).click();
   await refused;
+  await reopen(page);
   await expect(d.locator('[data-compose-error]')).toContainText('it is not plain JSON. Nothing was changed.');
   await expect(d.getByRole('textbox', { name: 'Message' })).toHaveValue('Group the recipes by season.');
   expect(readFileSync(world.config, 'utf8')).toBe(bad);

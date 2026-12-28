@@ -301,7 +301,7 @@ test.skipIf(!hasDom)('a live session: a draft saved with nobody in To reopens wi
   const send = posted.find((p) => p.path === '/api/inbox/messages')!;
   expect(send.body).toMatchObject({ to: { host: 'claude-code', session: 'ses_live_dom' }, body: 'Idea: group the list by session.' });
   expect(typeof send.body.draft_id).toBe('string');
-  expect(document.querySelector('[data-inbox-toast]')?.textContent).toContain('Sent to Claude Code');
+  await until(() => document.querySelector('[data-inbox-toast]')?.textContent?.includes('Sent to Claude Code') === true, 'the Sent toast');
   // One short line: the project, no trailing sentence; the live region still says the whole of it.
   const detail = document.querySelector('[data-inbox-toast] .ib-tdetail')?.textContent ?? '';
   expect(detail).toMatch(/^in \S/);
@@ -506,7 +506,17 @@ test.skipIf(!hasDom)('Send lights the new thread\'s row once, and only it', asyn
   await until(() => lit().length === 0, 'the light off');
 }, 20_000);
 
-test.skipIf(!hasDom)('git too slow to tell the project (project_unresolved): the dialog stays with the words and says to press Send again', async () => {
+/** A Send that closed the dialog was refused: the toast says why, and its Reopen draws the dialog again. */
+async function reopenRefused() {
+  await until(() => dialog() === null, 'the dialog gone with its Send');
+  await until(() => document.querySelector('[data-toast-action]')?.textContent === 'Reopen', 'the refusal');
+  const said = document.querySelector('[data-inbox-toast] .ib-tsay')!.textContent;
+  act(() => (document.querySelector('[data-toast-action]') as HTMLButtonElement).click());
+  await until(() => dialog() !== null, 'the dialog again');
+  return said;
+}
+
+test.skipIf(!hasDom)('git too slow to tell the project (project_unresolved): reopened, the dialog has the words and says to press Send again', async () => {
   await poll('ses_live_dom', 'claude-code', projects[0]!);
   const el = await renderApp();
   await openCompose(el);
@@ -515,7 +525,7 @@ test.skipIf(!hasDom)('git too slow to tell the project (project_unresolved): the
   sendAnswer = { status: 503, body: { code: 'project_unresolved', error: 'Could not tell which project /x belongs to: git did not answer in time. Nothing was sent or saved; try the same call again.' } };
   try {
     act(() => (dialog()!.querySelector('[data-compose-send]') as HTMLButtonElement).click());
-    await until(() => dialog()!.querySelector('[data-compose-error]') !== null, 'the error');
+    await reopenRefused();
   } finally {
     sendAnswer = null;
   }
@@ -702,7 +712,9 @@ test.skipIf(!hasDom)('a typed name another open thread has: refused (409) and sa
   type('Another idea about the relay.');
   fillChip('relay  BUDGET');
   act(() => (dialog()!.querySelector('[data-compose-send]') as HTMLButtonElement).click());
-  await until(() => chipError() !== null, 'the refusal on the chip');
+  // The refusal says nothing of the message, so away from the dialog the toast does.
+  expect(await reopenRefused()).toBe('Not sent. Another open thread in this project has this name.');
+  expect(chipError()).not.toBeNull();
   expect(chipError()!.textContent).toContain('Another open thread in this project has this name.');
   // The Inbox's refusal names the thread that has it, so the way through is offered, with that thread's own name.
   expect(dialog()!.querySelector('[data-compose-thread-pill]')!.getAttribute('aria-label')).toBe('Relay budget, with Claude Code');
