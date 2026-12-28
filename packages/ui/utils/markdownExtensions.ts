@@ -13,7 +13,7 @@
  * default, so nothing changes for a user with no config.
  *
  * The built-in set here is deliberately NARROWER than the annotatable set on
- * the server (`.md`/`.mdx`/`.txt`/`.adoc`/`.asciidoc`/`.html`/`.htm` only) — widening it is a
+ * the server (`.md`/`.mdx`/`.txt`/`.adoc`/`.asciidoc`/`.org`/`.html`/`.htm` only) — widening it is a
  * separate decision. Extras are added on top of it.
  */
 
@@ -21,6 +21,9 @@ import { normalizeMarkdownExtensions } from "@plannotator/core/annotatable";
 
 /** Built-in extensions the renderer treats as openable local documents. */
 const BUILTIN_LINKED_DOC_REGEX = /\.(mdx?|txt|adoc|asciidoc|html?|diagram\.json)$/i;
+
+/** An Org file, but no address that ends the same way (`mailto:ada@gnu.org`, `//orgmode.org`): `file:` is the one scheme a path has, and one letter is a drive. */
+const LINKED_ORG_FILE_REGEX = /^(?!(?!file:)[a-z][a-z0-9+.-]+:|\/\/).*\.org$/i;
 
 let extraExtensions: string[] = [];
 
@@ -51,7 +54,7 @@ export function hasLinkedDocExtension(
 ): boolean {
 	const trimmed = target.trim();
 	const path = options?.allowFragment ? trimmed.replace(/#.*$/, "") : trimmed;
-	if (BUILTIN_LINKED_DOC_REGEX.test(path)) return true;
+	if (BUILTIN_LINKED_DOC_REGEX.test(path) || LINKED_ORG_FILE_REGEX.test(path)) return true;
 	const lower = path.toLowerCase();
 	return extraExtensions.some((ext) => lower.endsWith(ext));
 }

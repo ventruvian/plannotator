@@ -194,6 +194,21 @@ function png(): Uint8Array {
   return bytes;
 }
 
+test("a picture an attached AsciiDoc file shows loads from the file's own folder; one it does not show is refused", async () => {
+  const { project, dataDir } = world();
+  mkdirSync(join(project, "docs", "shots"), { recursive: true });
+  for (const name of ["block.png", "inline.png", "unshown.png"]) writeFileSync(join(project, "docs", "shots", name), png());
+  writeFileSync(join(project, "docs", "guide.adoc"), "= Guide\n\nimage::shots/block.png[Before, 400]\n\nSee image:shots/inline.png[] here.\n");
+  const server = await start(dataDir);
+  const client = await agent(server);
+  const sent = await send(client, { project_path: project, body: "The guide.", attachments: ["docs/guide.adoc"] });
+  const image = (path: string) =>
+    fetch(`http://127.0.0.1:${server.port}/api/inbox/attachments/${sent.attachments[0].id}/markdown-image?path=${encodeURIComponent(path)}&version=current`);
+  expect((await image("shots/block.png")).status).toBe(200);
+  expect((await image("shots/inline.png")).status).toBe(200);
+  expect((await image("shots/unshown.png")).status).toBe(403);
+});
+
 test("an image in an attached Markdown file loads from the file's own folder, only when that version of the file shows it (#2228)", async () => {
   const { project, dataDir } = world();
   mkdirSync(join(project, "docs", "shots"), { recursive: true });

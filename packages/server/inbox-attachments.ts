@@ -61,11 +61,15 @@ import { inboxAudioServedType } from "@plannotator/shared/inbox/audio";
 import { byteRangeResponse, decideByteRange, handleRangeStream } from "./inbox-byte-range";
 import { InboxError } from "@plannotator/shared/inbox/schema";
 import { parseDiagramAnchor } from "@plannotator/core/diagram-anchor";
+import { documentRenderKindForPath } from "@plannotator/core/annotatable";
 import type { InboxStore } from "@plannotator/shared/inbox/store";
 import { deleteOldArchived, oldArchivedPreview } from "./inbox-old-archived";
 import { createHtmlAssetRegistry } from "./html-assets";
 import { listingHash, withApprovalStates } from "./inbox-attachment-approval";
 import { MAX_REVIEW_IMAGE_PREVIEW_BYTES, MAX_REVIEW_IMAGE_PREVIEW_PIXELS } from "@plannotator/shared/diff-paths";
+
+/** The pictures an AsciiDoc file names (`image::a.png[]`, `image:a.png[]`), written as the Markdown its window draws them from (`asciidocParser.ts`), which the image reader checks. */
+const asciidocImagesAsMarkdown = (text: string): string => [...text.matchAll(/image::?([^:\s[][^[\s]*)\[/g)].map((image) => `![](${image[1]})`).join("\n");
 
 const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -383,13 +387,14 @@ export function createInboxAttachmentRoutes(context: InboxAttachmentRoutesContex
       });
     }
 
-    // Only images referenced by the selected Markdown version or a guarded sibling document.
+    // Only images referenced by the selected Markdown or AsciiDoc version or a guarded sibling document.
     const markdownImage = /^\/api\/inbox\/attachments\/(att_[A-Za-z0-9]+)\/markdown-image$/.exec(path);
     if (markdownImage) {
       if (req.method !== "GET" && req.method !== "HEAD") return json({ error: "Use GET or HEAD." }, 405);
       if (crossSite(req)) return json(CROSS_SITE_BODY, 403);
       const { attachment, message } = attachmentOf(markdownImage[1]!);
-      if (attachment.kind !== "markdown") throw new InboxError("validation_error", "Only Markdown attachments show inline images.");
+      const asciidoc = attachment.kind === "text" && documentRenderKindForPath(attachment.name) === "asciidoc";
+      if (attachment.kind !== "markdown" && !asciidoc) throw new InboxError("validation_error", "Only Markdown and AsciiDoc attachments show inline images.");
       const project = store.project(message.project_id);
       if (!project) throw new InboxError("project_not_found", "The attachment's project is gone.");
       // A cloud agent's Markdown file: the pictures it names are never read from this computer.
@@ -398,7 +403,7 @@ export function createInboxAttachmentRoutes(context: InboxAttachmentRoutesContex
       const page = document === null ? null : await readInboxLinkedPage(attachment.path, document, "markdown");
       const body = page?.text ?? (await readVersion(store, attachment, versionOf(url))).toString("utf8");
       return inboxImageResponse(req, await readInboxMessageImageAsync({
-        body,
+        body: asciidoc && !page ? asciidocImagesAsMarkdown(body) : body,
         root: project.root,
         base: dirname(page?.path ?? attachment.path),
         path: url.searchParams.get("path"),

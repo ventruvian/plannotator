@@ -25,7 +25,7 @@
  * Pure: no DOM, no fetch. The caller passes the folders, the attachments and
  * the asset route, so every branch is unit-testable.
  */
-import { isDotenvFileName } from '@plannotator/core/annotatable';
+import { documentRenderKindForPath, isDotenvFileName } from '@plannotator/core/annotatable';
 import { resolveHtmlLinkIntent } from '@plannotator/ui/utils/htmlLinkNavigation';
 import { normalizeLinkPath, type LinkableAttachment } from './links';
 
@@ -109,6 +109,11 @@ function hiddenPath(relative: string): boolean {
 }
 
 const baseName = (path: string) => normalizeLinkPath(path).split('/').pop() || path;
+
+/** Whether a file's links open in the pane by a Markdown file's rules: Markdown, and AsciiDoc, whose blocks hold the same links. */
+export function linksLikeMarkdown(kind: string, name: string): boolean {
+  return kind === 'markdown' || (kind === 'text' && documentRenderKindForPath(name) === 'asciidoc');
+}
 
 export function resolveInboxHtmlLink(href: string, context: InboxHtmlLinkContext): InboxHtmlLink {
   const folder = trimSlash(normalizeLinkPath(context.folder));

@@ -24,11 +24,13 @@ describe('Inbox attachment names and kinds', () => {
   test('a name both sets know keeps its existing kind', () => {
     expect(inboxAttachmentKind('/repo/package.json')).toBe('text');
     expect(inboxAttachmentKind('/repo/ci.yaml')).toBe('text');
-    // The kind travels to windows and phones of older versions, which draw a `text` file they do not know as markdown.
-    for (const name of ['plan.org', 'paper/main.tex', 'macros.sty', 'refs.BIB']) expect(inboxAttachmentKind(`/repo/${name}`), name).toBe('code');
     expect(inboxAttachmentKind('/repo/notes.md')).toBe('markdown');
     expect(inboxAttachmentKind('/repo/page.html')).toBe('html');
     expect(inboxAttachmentKind('/repo/flow.mmd')).toBe('mermaid');
+  });
+
+  test('an Org file stays code: a window of an older version would draw a text one as markdown', () => {
+    expect(inboxAttachmentKind('/repo/plan.org')).toBe('code');
   });
 
   test('the dotenv family is the one name refused; any other name is taken', () => {

@@ -1,8 +1,8 @@
 /**
- * Annotate server (Pi/Node): LaTeX sources (.tex/.sty/.bib).
+ * Annotate server (Pi/Node): LaTeX (.tex/.sty/.bib) and Org (.org) sources.
  *
  * Node mirror of packages/server/annotate.tex.test.ts. Both runtimes must name
- * a LaTeX file `renderAs: "code"` and serve its raw text, or the same .tex
+ * such a file `renderAs: "code"` and serve its raw text, or the same .tex
  * opens as highlighted source under Claude Code and as broken markdown under Pi.
  */
 
@@ -17,7 +17,7 @@ import { NO_BROWSER } from "../../../tests/helpers/no-browser.ts";
 const MINIMAL_HTML = "<html><body>editor</body></html>";
 const TEX = "---\n% a comment\n\\title{Paper}\n\\begin{document}\n# not a heading\n$E = mc^2$\n\\end{document}\n";
 
-describe("pi annotate server: LaTeX sources", () => {
+describe("pi annotate server: LaTeX and Org sources", () => {
 	const ENV_KEYS = ["PLANNOTATOR_PORT", "PLANNOTATOR_REMOTE", "PLANNOTATOR_DATA_DIR", "PLANNOTATOR_ANNOTATE_HISTORY", "PLANNOTATOR_BROWSER"] as const;
 	let dir: string;
 	let saved: Record<string, string | undefined>;
@@ -40,12 +40,12 @@ describe("pi annotate server: LaTeX sources", () => {
 		}
 	});
 
-	test("the annotate command accepts a .tex file (it answered \"File type not supported\")", () => {
-		expect(isAnnotatableTextPath(join(dir, "paper", "main.tex"))).toBe(true);
+	test.each(["main.tex", "plan.org"])("the annotate command accepts %s (it answered \"File type not supported\")", (name) => {
+		expect(isAnnotatableTextPath(join(dir, "paper", name))).toBe(true);
 	});
 
-	test("/api/plan names a .tex file code and keeps the raw text", async () => {
-		const file = join(dir, "main.tex");
+	test.each(["main.tex", "plan.org"])("/api/plan names %s code and keeps the raw text", async (name) => {
+		const file = join(dir, name);
 		writeFileSync(file, TEX, "utf-8");
 		const server = await startAnnotateServer({ markdown: TEX, filePath: file, htmlContent: MINIMAL_HTML });
 		try {

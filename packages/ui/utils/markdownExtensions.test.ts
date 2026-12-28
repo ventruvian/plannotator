@@ -22,6 +22,18 @@ describe("hasLinkedDocExtension", () => {
 		expect(hasLinkedDocExtension("app.ts")).toBe(false);
 	});
 
+	// `.org` also ends web and mail addresses: `mailto:ada@gnu.org` must not open as a file.
+	test("an Org file is recognized; an address that ends in .org is not", () => {
+		for (const file of ["plan.org", "../notes/PLAN.org#next", "/repo/plan.org", "C:\\notes\\plan.org", "file:///repo/plan.org"]) {
+			expect(hasLinkedDocExtension(file, { allowFragment: true }), file).toBe(true);
+		}
+		for (const address of ["mailto:ada@gnu.org", "https://orgmode.org", "//orgmode.org", "irc://irc.gnu.org"]) {
+			expect(hasLinkedDocExtension(address, { allowFragment: true }), address).toBe(false);
+		}
+		// Every other format keeps its answer; its callers check the scheme.
+		expect(hasLinkedDocExtension("https://example.com/notes.md")).toBe(true);
+	});
+
 	// #1307: without this the renderer turns `[tour](tour.livemd)` into a dead
 	// external link, and `[[tour.livemd]]` into a request for `tour.livemd.md`.
 	test("a registered extension makes sibling docs openable", () => {

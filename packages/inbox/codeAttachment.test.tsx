@@ -149,6 +149,13 @@ test('an AsciiDoc file is read as AsciiDoc, as annotate reads it', () => {
   ]);
 });
 
+// The phone's page draws these blocks: a `#` line in a LaTeX file is not a title there either.
+test('a LaTeX file is one code block, in the grammar annotate names', () => {
+  for (const [name, language] of [['main.tex', 'latex'], ['refs.bib', 'bibtex']] as const) {
+    expect(attachmentBlocks('text', '# comment\nbody\n', name)).toMatchObject([{ type: 'code', content: '# comment\nbody', language, startLine: 1 }]);
+  }
+});
+
 const yaml: InboxAttachmentState = { ...attachment, id: 'att_01K7YYYYYYYYYYYYYYYYYYYYYY', path: '/work/api/deploy.yaml', name: 'deploy.yaml', kind: 'text' };
 const YAML = '# deploy\nservices:\n  api:\n    image: api:1.4\n';
 

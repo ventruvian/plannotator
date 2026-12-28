@@ -54,13 +54,13 @@ const attachment: InboxAttachmentState = {
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
 /** Draw the pane (`linked`: the linked document the route names), or draw it again with fresh props. */
-async function renderPane(linked: string | null, round: number): Promise<void> {
+async function renderPane(linked: string | null, round: number, file: InboxAttachmentState = attachment): Promise<void> {
   const noop = () => {};
   await act(async () => {
     root!.render(
       <AttachmentPane
-        attachment={attachment}
-        attachments={[attachment]}
+        attachment={file}
+        attachments={[file]}
         records={[]}
         agent="Claude Code"
         projectName="api"
@@ -93,19 +93,19 @@ async function waitFor(found: () => Element | null | undefined): Promise<Element
   return el!;
 }
 
-async function mount(linked: string | null) {
+async function mount(linked: string | null, file: InboxAttachmentState = attachment, text = GUIDE) {
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes('/linked-page')) {
       return json({ serverSession: 's', path: '/work/api/docs/peer.md', name: 'peer.md', html: null, text: PEER, url: null });
     }
-    return json({ serverSession: 's', attachment, version: 'current', text: GUIDE, html: null });
+    return json({ serverSession: 's', attachment: file, version: 'current', text, html: null });
   }) as unknown as typeof fetch;
   host = document.createElement('div');
   host.className = 'pn-inbox';
   document.body.appendChild(host);
   root = createRoot(host);
-  await renderPane(linked, 0);
+  await renderPane(linked, 0, file);
 }
 
 for (const where of ['attached', 'linked'] as const) {
@@ -121,3 +121,13 @@ for (const where of ['attached', 'linked'] as const) {
     expect(host!.querySelector(`${scope} [data-block-type="html"] [data-marked="yes"]`)).toBe(node);
   });
 }
+
+// Without the pane's resolver the link was a plain one: the click took the window away from the Inbox.
+test.skipIf(!hasDom)('a link in an AsciiDoc file to a file that is not attached stays in the pane and says so', async () => {
+  await mount(null, { ...attachment, path: '/work/api/docs/guide.adoc', name: 'guide.adoc', kind: 'text' }, '= Guide\n\nSee xref:setup.adoc[the setup].\n');
+  const link = (await waitFor(() => [...host!.querySelectorAll('.ib-docscroll a')].find((a) => a.textContent?.includes('the setup')))) as HTMLElement;
+  const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+  await act(async () => void link.dispatchEvent(click));
+  expect(click.defaultPrevented).toBe(true);
+  expect(host!.textContent).toContain('setup.adoc is not attached to this thread.');
+});

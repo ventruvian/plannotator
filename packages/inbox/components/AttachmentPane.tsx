@@ -33,7 +33,7 @@ import { editUnsaved, keepNotSaved, keepWhileSaving, removeUnsaved, useNotSavedL
 import { boxDraftScope, boxImages } from '../boxDraftsReload'; import { commentBoxOf, withDraftMark } from '@plannotator/ui/utils/commentDraftStore'; import { onTabHidden } from '../pageLeave'; import { attachmentDrawReady } from '../threadDrawReady';
 import { useFileStage, useStageNeighbours, viewerImageUrl } from '../fileStage';
 import { pageFrameTooLarge, suggestionFor, useInboxFileSource } from '../fileSource';
-import { folderOf, resolveInboxHtmlLink } from '../htmlLinks';
+import { folderOf, linksLikeMarkdown, resolveInboxHtmlLink } from '../htmlLinks';
 import { htmlAssetRouteFromDocument } from '@plannotator/ui/utils/htmlLinkNavigation';
 import { ImageLightbox } from '@plannotator/ui/components/ImageLightbox';
 import {
@@ -1261,7 +1261,7 @@ export const AttachmentPane = forwardRef<AttachmentPaneHandle, AttachmentPanePro
       attachments: linkables,
       assetRoute: pageAssetRoute,
       serverOrigin: window.location.origin,
-      markdown: kind === 'markdown',
+      markdown: linksLikeMarkdown(kind, attachment.name),
       selfPath: page?.path,
     });
     switch (link.kind) {
@@ -2485,7 +2485,7 @@ export const AttachmentPane = forwardRef<AttachmentPaneHandle, AttachmentPanePro
               </div>
             </div>
           )}
-          {(isHtml || kind === 'markdown') && (
+          {(isHtml || linksLikeMarkdown(kind, attachment.name)) && (
             <div className={`ib-linknote${linkNote ? ' ib-on' : ''}`} aria-hidden={linkNote ? undefined : true} data-link-note={linkNote ? 'shown' : 'hidden'}>
               <Icon name="info" size={13} />
               <span>{linkNote}</span>
@@ -2645,7 +2645,7 @@ export const AttachmentPane = forwardRef<AttachmentPaneHandle, AttachmentPanePro
                 blocks={blocks}
                 markdown={view.text}
                 imageBaseDir={imageBaseDir} draftScope={boxDraftScope(view)}
-                resolveLocalLink={kind === 'markdown' ? resolveFileLink : undefined}
+                resolveLocalLink={linksLikeMarkdown(kind, attachment.name) ? resolveFileLink : undefined}
                 onOpenDiagramFile={props.onOpenDiagramFile} renderExpandedDiagramFile={diagramFileReader(diagramThreadId, attachment.message_id)}
                 expandedDiagramEdition={props.latestDiagram && <ExpandedDiagramEdition attachment={props.latestDiagram}
                   records={props.records} onSaved={props.onSaved} onRemoved={props.onRemoved} readOnly={!!props.readOnly}

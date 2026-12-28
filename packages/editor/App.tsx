@@ -7931,7 +7931,7 @@ const App: React.FC = () => {
                     onOpenCodeFile={codeFilePopout.open}
                     onOpenDiagramFile={!projectRoot || !isApiMode ? undefined : (ref) => {
                       const path = `${projectRoot.replace(/[\\/]$/, '')}/${ref.path}`;
-                      if (/\.(?:mdx?|adoc|asciidoc|html?|diagram\.json)$/i.test(ref.path)) handleOpenLinkedDoc(path);
+                      if (/\.(?:mdx?|adoc|asciidoc|org|html?|diagram\.json)$/i.test(ref.path)) handleOpenLinkedDoc(path);
                       else codeFilePopout.open(path + (ref.start ? `:${ref.start}${ref.end ? `-${ref.end}` : ''}` : ''));
                     }}
                     linkedDocInfo={

@@ -390,9 +390,9 @@ export function inboxAttachmentNameRefusal(path: string): string | null {
  * a source file or script, else `file`. The send path decides the final kind
  * from the bytes too (`decideInboxAttachmentKind` in
  * packages/shared/inbox/attachments.ts). A name both sets know (`.json`,
- * `.yaml`) stays text. LaTeX and Org sources are `code`: the kind also goes to
- * windows and phones of older versions, which draw a `text` file whose name
- * they do not know through the markdown pipeline.
+ * `.yaml`) stays text. An Org file stays `code`, as its bytes made it before
+ * annotate knew the name: a linked machine's window of an older version draws
+ * a `text` file it does not know through the markdown pipeline.
  */
 export function inboxAttachmentKind(path: string): InboxAttachmentKind {
   const name = baseName(path);
@@ -400,7 +400,7 @@ export function inboxAttachmentKind(path: string): InboxAttachmentKind {
   const diagram = diagramRenderKindForPath(name);
   if (diagram) return diagram;
   if (/\.mdx?$/i.test(name)) return "markdown";
-  if (/\.(?:tex|sty|bib|org)$/i.test(name)) return "code";
+  if (/\.org$/i.test(name)) return "code";
   if (isAnnotatableDocPath(name)) return "text";
   if (isCodeName(name)) return "code";
   return "file";

@@ -7,7 +7,7 @@
 import { INBOX_ATTACHMENT_FEEDBACK_TITLE, INBOX_BROWSER_FEEDBACK_TITLE, INBOX_GUIDE_FEEDBACK_TITLE, INBOX_LIVE_SITE_FEEDBACK_TITLE, INBOX_MESSAGE_FEEDBACK_TITLE, INBOX_OWN_MESSAGE_FEEDBACK_TITLE, inboxReviewTitleLine } from '@plannotator/core/inbox-review';
 import { indexQuestionBlocks, type IndexedQuestion } from '@plannotator/core/question-block';
 import { inboxUrl, machineOf } from './inboxUrl';
-import { diagramRenderKindForPath, documentRenderKindForPath, isDiagramRenderKind, shouldStripFrontmatter } from '@plannotator/core/annotatable';
+import { codeDocumentLanguage, diagramRenderKindForPath, documentRenderKindForPath, isDiagramRenderKind, shouldStripFrontmatter } from '@plannotator/core/annotatable';
 import { imageRegionNumbers, imageRegionTitle } from '@plannotator/core/image-region';
 import { diagramAnchorLocationLine, parseDiagramAnchor } from '@plannotator/core/diagram-anchor';
 import { isExcalidrawDrawable } from '@plannotator/core/excalidraw-file';
@@ -85,10 +85,12 @@ const CODE_NAME_LANGUAGES: Record<string, string> = {
   brewfile: 'ruby',
 };
 /** Extensions a highlighter grammar knows by another name; any other extension is tried as is, and an unknown one stays plain. */
-const CODE_EXTENSION_LANGUAGES: Record<string, string> = { h: 'c', hpp: 'cpp', ex: 'elixir', exs: 'elixir', tf: 'hcl', sty: 'latex', bib: 'bibtex' };
+const CODE_EXTENSION_LANGUAGES: Record<string, string> = { h: 'c', hpp: 'cpp', ex: 'elixir', exs: 'elixir', tf: 'hcl' };
 
-/** The highlighting language for a code file's name, or undefined (plain text). */
+/** The highlighting language for a code file's name (annotate's, where annotate shows the file as source), or undefined (plain text). */
 export function codeLanguageOf(name: string): string | undefined {
+  const language = codeDocumentLanguage(name);
+  if (language) return language;
   const ext = /\.([A-Za-z0-9]+)$/.exec(name)?.[1]?.toLowerCase();
   if (!ext) return CODE_NAME_LANGUAGES[name.toLowerCase()];
   return CODE_EXTENSION_LANGUAGES[ext] ?? ext;

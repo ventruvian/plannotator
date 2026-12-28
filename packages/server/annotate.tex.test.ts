@@ -1,10 +1,10 @@
 /**
- * Annotate server: LaTeX sources (.tex/.sty/.bib).
+ * Annotate server: LaTeX (.tex/.sty/.bib) and Org (.org) sources.
  *
- * A LaTeX file opens as its own highlighted source, like a config file: the CLI
+ * Such a file opens as its own highlighted source, like a config file: the CLI
  * accepts it (it used to answer "File type not supported: .tex"), and /api/plan
  * and /api/doc name it `renderAs: "code"` with the file's RAW text, so the
- * editor shows one code block in the LaTeX grammar with line comments.
+ * editor shows one code block in the file's grammar with line comments.
  * Pi mirrors this in apps/pi-extension/server/serverAnnotate-tex.test.ts.
  */
 
@@ -42,11 +42,11 @@ afterEach(() => {
 });
 
 describe("CLI target resolution", () => {
-  test("accepts paper/main.tex and reads its raw text", async () => {
+  test.each(["main.tex", "plan.org"])("accepts paper/%s and reads its raw text", async (name) => {
     mkdirSync(join(dir, "paper"));
-    writeFileSync(join(dir, "paper", "main.tex"), TEX);
+    writeFileSync(join(dir, "paper", name), TEX);
     const result = await resolveAnnotateTarget({
-      rawFilePath: "paper/main.tex", projectRoot: dir, noJina: true, renderMarkdown: false, log: () => {},
+      rawFilePath: `paper/${name}`, projectRoot: dir, noJina: true, renderMarkdown: false, log: () => {},
     });
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.markdown).toBe(TEX);
@@ -54,8 +54,8 @@ describe("CLI target resolution", () => {
 });
 
 describe("/api/plan", () => {
-  test("a .tex file is served as code with its raw text", async () => {
-    const file = join(dir, "main.tex");
+  test.each(["main.tex", "plan.org"])("%s is served as code with its raw text", async (name) => {
+    const file = join(dir, name);
     writeFileSync(file, TEX);
     const server = await startAnnotateServer({ markdown: TEX, filePath: file, htmlContent: MINIMAL_HTML });
     try {
