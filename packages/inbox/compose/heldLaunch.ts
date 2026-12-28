@@ -24,6 +24,7 @@ export function heldLaunchToast(held: ComposeHeld, show: (toast: Toast, ms: numb
     toast: {
       icon: 'clock',
       lead,
+      wayBack: true,
       action: {
         label: 'Cancel',
         onPress: () => {

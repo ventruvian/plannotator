@@ -2236,8 +2236,7 @@ function Inbox() {
     if (!closed) closeCompose(held.draftId ? draftNeighbour(held.draftId) : null);
     if (held.draftId) void refreshDrafts();
     const { toast: heldToast, ms } = heldLaunchToast(held, showToast, dismissToast, () => void refreshDrafts());
-    if (closed) awayToasts.answered(heldToast, ms, true);
-    else showToast(heldToast, ms);
+    (closed ? awayToasts.answered : showToast)(heldToast, ms);
   };
   const lastSentRef = useRef(lastSent);
   const rememberSent = (session: string) => {
@@ -2492,8 +2491,8 @@ function Inbox() {
   };
   const showToast = (next: Omit<InboxToastModel, 'id'>, ms = MARK_READ_UNDO_MS) => {
     // An unseen toast (a reaction's Undo for `Z`) never takes the place of one on screen (an error, another Undo): the
-    // live region still says it.
-    if (next.hidden && toastNow.current && !toastNow.current.hidden) {
+    // live region still says it. One with no time limit (a Send refused) would keep `Z` from it for good, and comes back.
+    if (next.hidden && toastNow.current && !toastNow.current.hidden && toastDeadline.current !== Infinity) {
       say(toastSpeech(next, isTouchPhone()));
       return;
     }
@@ -2506,7 +2505,7 @@ function Inbox() {
     armToastTimer(ms);
   };
   const hiddenInList = useHiddenInList(afterWrite, showToast);
-  const awayToasts = useAwayToasts({ gone: composeAway.gone, composing: compose !== null, toast, show: showToast, dismiss: dismissToast, onReopen: (key) => (dismissToast(), reopenCompose(key)) });
+  const awayToasts = useAwayToasts({ gone: composeAway.gone, covered: compose !== null || searchOpen || route.page === 'tour' || (!!decide && !decide.tucked) || soundDialog === 'open' || agentNoteOpen, toast, show: showToast, dismiss: dismissToast, onReopen: (key) => (dismissToast(), reopenCompose(key)) });
   /** A swipe in progress pauses the toast's timer; a spring-back resumes it (at least 1.5 s more, so it never vanishes on release). */
   const holdToast = useCallback((held: boolean) => {
     if (held) {

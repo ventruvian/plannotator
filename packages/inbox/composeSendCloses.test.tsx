@@ -24,7 +24,7 @@ import type { InboxToastModel } from './components/Toast';
 
 const hasDom = typeof document !== 'undefined';
 const { InboxApp } = (hasDom ? await import('./App') : {}) as typeof import('./App');
-const { useAwayToasts } = (hasDom ? await import('./compose/composeAway') : {}) as typeof import('./compose/composeAway');
+const { useAwayToasts, useComposeAway } = (hasDom ? await import('./compose/composeAway') : {}) as typeof import('./compose/composeAway');
 const { COMPOSE_BOARD_CHOICE_KEY } = (hasDom ? await import('./compose/model') : {}) as typeof import('./compose/model');
 const { laterArm, laterArmedAt, laterDisarm } = (hasDom ? await import('./data/later') : {}) as typeof import('./data/later');
 
@@ -494,51 +494,206 @@ test.skipIf(!hasDom)("an Undo on screen has its time: neither \"on its way\" nor
   await until(async () => (await drafts()).map((d) => d.body).join() === 'An older idea.', 'the deleted draft back');
 });
 
-test.skipIf(!hasDom)('held for a linked computer while another New message is open: no draft is left, and its Cancel waits until it can be pressed', async () => {
+const HELD: Answer = { status: 202, body: { outbox: { key: 'k1', machine: MINI, route: 'messages', state: 'queued', queued_at: '2026-12-01T09:00:00.000Z', settled_at: null, status: null, answer: null }, machine: machine(MINI, 'Mac mini', { state: 'offline' }) } };
+const escape = () => act(() => void document.querySelector('dialog[open]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+const goTo = (hash: string) =>
+  act(() => {
+    window.location.hash = hash;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+async function openDraftRow() {
+  press(host!.querySelector('[data-drafts-nav]'));
+  await until(() => host!.querySelector('[data-draft-id] .ib-draft-open') !== null, 'the draft row');
+  press(host!.querySelector('[data-draft-id] .ib-draft-open'));
+  await until(() => dialog() !== null, 'the dialog from its draft');
+}
+async function sendToMini(words: string) {
   launch = STARTS();
   mini = { agents: [{ agent: 'claude-code', name: 'Claude Code' }], projects: [{ id: 'prj_infra', name: 'infra', root: '/Users/mini/code/infra', exists: true }] };
-  const held = gate();
-  answerSend = () => held.answer;
   await renderApp();
   await openCompose();
   await pickStart();
   press(inDialog('[data-compose-folder]'));
   await until(() => inDialog('[data-compose-folder-option="prj_infra"]') !== null, "Mac mini's projects");
   press(inDialog('[data-compose-folder-option="prj_infra"]'));
-  type('Rotate the staging password.');
+  type(words);
   pressSend();
   await until(() => dialog() === null, 'the dialog gone');
+}
+async function refuseOne(words: string) {
+  answerSend = () => refused('agent_unavailable', 'First reason.');
+  await renderApp();
   await openCompose();
-  held.open({ status: 202, body: { outbox: { key: 'k1', machine: MINI, route: 'messages', state: 'queued', queued_at: '2026-12-01T09:00:00.000Z', settled_at: null, status: null, answer: null }, machine: machine(MINI, 'Mac mini', { state: 'offline' }) } });
+  await pick('ses_a');
+  type(words);
+  pressSend();
+  await until(() => toastAction()?.textContent === 'Reopen', 'the refusal');
+}
+
+test.skipIf(!hasDom)('held for a linked computer while another New message is open: no draft is left, and its Cancel waits until it can be pressed, then outlasts the next Send', async () => {
+  const first = gate();
+  const second = gate();
+  answerSend = (send) => (send.body.startsWith('Rotate') ? first.answer : second.answer);
+  await sendToMini('Rotate the staging password.');
+  await openCompose();
+  first.open(HELD);
   await until(async () => (await drafts()).length === 0, 'the draft done');
   await settle(200);
   expect(toastAction()).toBeNull();
-  act(() => void dialog()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  await pick('ses_a');
+  type('Then look at the relay.');
+  pressSend();
   await until(() => toastAction()?.textContent === 'Cancel', 'the held toast');
+  // Nothing else cancels it: neither "Sending to…" nor the second one's answer takes its place.
+  await settle(500);
+  expect(toastAction()?.textContent).toBe('Cancel');
+  second.open(null);
+  await until(async () => (await drafts()).length === 0, 'the second sent');
+  await settle(200);
+  expect(toastAction()?.textContent).toBe('Cancel');
+  press(document.querySelector('[data-inbox-toast] [data-toast-dismiss]'));
+  await until(() => toast()?.includes('Sent to Claude Code') === true, "the second one's answer");
 });
 
-test.skipIf(!hasDom)("a refusal's toast has no time limit, and only Reopen or its \u00d7 end it", async () => {
-  const one = { key: 1, request: {}, opener: null, refused: 'That did not work.', sending: { draft: null, agent: 'Pi', projectName: 'billing', launched: false, later: false } } as AwayCompose;
-  let limit = 0;
-  let up: InboxToastModel | null = null;
-  let hook!: ReturnType<typeof useAwayToasts>;
-  let set!: (toast: InboxToastModel | null) => void;
+test.skipIf(!hasDom)("Search over the window: a held Send's Cancel has its time once Search is closed, whichever came first", async () => {
+  const held = gate();
+  answerSend = () => held.answer;
+  await sendToMini('Rotate the staging password.');
+  const openSearch = async () => {
+    press(document.querySelector('[data-open-search]'));
+    await until(() => document.querySelector('dialog[open]') !== null, 'Search');
+  };
+  await openSearch();
+  held.open(HELD);
+  await until(async () => (await drafts()).length === 0, 'the draft done');
+  await settle(200);
+  expect(toastAction()).toBeNull();
+  escape();
+  await until(() => toastAction()?.textContent === 'Cancel', 'the held toast');
+  await openSearch();
+  await until(() => toastAction() === null, 'not under Search');
+  escape();
+  await until(() => toastAction()?.textContent === 'Cancel', 'the held toast again');
+});
+
+test.skipIf(!hasDom)("a refusal's toast goes with what it says: opened from its Drafts row and sent again, the window says what that Send does", async () => {
+  await refuseOne('Retry me.');
+  await openDraftRow();
+  await until(() => toast() === null, 'nothing under the open dialog');
+  const retry = gate();
+  answerSend = () => retry.answer;
+  pressSend();
+  await until(() => toast()?.includes('Sending to Claude Code…') === true, 'on its way again');
+  retry.open(refused('agent_unavailable', 'Second reason.'));
+  await until(() => toast()?.includes('Second reason.') === true, 'the new reason');
+  // Opened and closed again: a Reopen still on screen opens it.
+  await openDraftRow();
+  escape();
+  await until(() => dialog() === null, 'closed');
+  await settle(200);
+  expect(toast() ?? '').not.toContain('Second reason.');
+});
+
+test.skipIf(!hasDom)('the tour is not the place for a refusal: it is said again once the tour is left', async () => {
+  await refuseOne('Retry me.');
+  goTo('#tour=2');
+  await settle(500);
+  expect(toast()).toBeNull();
+  goTo('');
+  await until(() => toastAction()?.textContent === 'Reopen', 'the refusal, after the tour');
+}, 20_000);
+
+test.skipIf(!hasDom)('a reaction made while a refusal is on screen: Z takes it back, as the window says, and the refusal is there again', async () => {
+  // Plain news: a message with an open question takes no reaction.
+  const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'send_message', arguments: { body: 'The import page is in.', project_path: project.root, agent_session: 'ses_a', agent_host: 'claude-code' } } };
+  const id = /msg_[0-9A-Z]{26}/.exec((await loopback('/mcp', 'POST', JSON.stringify(call), { Accept: 'application/json, text/event-stream' })).text)![0];
+  await refuseOne('Retry me.');
+  goTo(`#thread=${id}`);
+  const face = () => document.querySelector(`[data-react-face="${id}"]`);
+  await until(() => face() !== null, "the agent's message");
+  press(face());
+  await until(() => document.querySelector(`[data-react-strip="${id}"] button`) !== null, 'the reactions');
+  press(document.querySelector(`[data-react-strip="${id}"] button`));
+  const reacted = () => document.querySelector(`[data-ack-for="${id}"] .ib-ackemoji`) !== null;
+  await until(reacted, 'the reaction');
+  await settle(200);
+  act(() => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', bubbles: true, cancelable: true })));
+  await until(() => !reacted(), 'the reaction taken back');
+  await until(() => toastAction()?.textContent === 'Reopen', 'the refusal again');
+});
+
+test.skipIf(!hasDom)('refused as its place is gone: its Drafts row still opens the message as it was sent, not only its words', async () => {
+  const { serverSession } = await read<{ serverSession: string }>('/api/inbox/settings');
+  const id = `drf_${'5'.repeat(26)}`;
+  launch = { ...STARTS(), start_in: { ...STARTS().start_in, lists: true } };
+  expect((await loopback(`/api/inbox/drafts/${id}`, 'POST', JSON.stringify({ serverSession, body: 'Placed.', to: null, project: { id: project.id, name: 'billing', root: project.root }, start_in: 'orca', start_place: { place: { orca_workspace: 'w1' }, name: 'W one' }, files: [], base: null }))).status).toBe(200);
+  answerSend = () => refused('place_unavailable', 'That place is gone.');
+  await renderApp();
+  await until(() => host!.querySelector('[data-drafts-nav]') !== null, 'Drafts');
+  await openDraftRow();
+  await until(() => inDialog('button[data-compose-to]:not([data-loading])') !== null, 'To read');
+  await settle(300);
+  await pickStart();
+  pressSend();
+  await until(() => toastAction()?.textContent === 'Reopen', 'the refusal');
+  // Longer than the pause after which an open dialog saves; then the window reads its drafts again.
+  await settle(1500);
+  goTo('');
+  await settle(300);
+  press(host!.querySelector('[data-drafts-nav]'));
+  await settle(1000);
+  await openDraftRow();
+  expect(inDialog('[data-compose-to="start"]')).not.toBeNull();
+}, 20_000);
+
+/** The toasts alone, over a window that is only its one toast. */
+async function drawToasts(before: readonly AwayCompose[] = []) {
+  const at = { limit: 0, up: null as InboxToastModel | null, set: (_: InboxToastModel | null) => {}, away: null! as ReturnType<typeof useComposeAway>, toasts: null! as ReturnType<typeof useAwayToasts> };
   const Window = () => {
     const [toast, setToast] = useState<InboxToastModel | null>(null);
-    up = toast;
-    set = setToast;
-    hook = useAwayToasts({ gone, composing: false, toast, show: (next, ms) => (setToast({ ...next, id: 1 }), (limit = ms)), dismiss: () => setToast(null), onReopen: () => {} });
+    at.up = toast;
+    at.set = setToast;
+    at.away = useComposeAway();
+    at.toasts = useAwayToasts({ gone: before.length ? before : at.away.gone, covered: false, toast, show: (next, ms) => (setToast({ ...next, id: 1 }), (at.limit = ms)), dismiss: () => setToast(null), onReopen: () => {} });
     return null;
   };
-  const gone = [one];
   host = document.createElement('div');
   root = createRoot(host);
   await act(async () => root!.render(<Window />));
-  expect(up!.lead).toBe('Not sent. That did not work.');
-  expect(limit).toBe(Infinity);
+  return at;
+}
+const TO_PI = { draft: null, agent: 'Pi', projectName: 'billing', launched: false, later: false };
+
+test.skipIf(!hasDom)('an answer as "on its way" is about to be said: the answer stays, however long the window takes to draw it', async () => {
+  const at = await drawToasts();
+  await act(async () => at.away.leave({} as AwayCompose['request'], TO_PI, null));
+  // Nothing is drawn inside an act: the time for "Sending to…" comes between the answer and its drawing.
+  await act(async () => {
+    at.away.take(() => true);
+    at.toasts.answered({ icon: 'check', lead: 'Sent to Pi' }, 7000);
+    await new Promise((r) => setTimeout(r, 400));
+  });
+  expect(at.up?.lead).toBe('Sent to Pi');
+});
+
+test.skipIf(!hasDom)("a held Send's Cancel that another toast took the place of is there again after it, until the person closes it", async () => {
+  const at = await drawToasts();
+  await act(async () => at.toasts.answered({ icon: 'clock', lead: 'Starts when it is back', wayBack: true, action: { label: 'Cancel', onPress: () => {} } }, 12_000));
+  await act(async () => at.set({ id: 2, icon: 'archive', lead: 'Archived', onUndo: () => {} }));
+  expect(at.up!.lead).toBe('Archived');
+  await act(async () => at.set(null));
+  expect(at.up!.action?.label).toBe('Cancel');
+  await act(async () => (at.toasts.closed(), at.set(null)));
+  expect(at.up).toBeNull();
+});
+
+test.skipIf(!hasDom)("a refusal's toast has no time limit, and only Reopen or its \u00d7 end it", async () => {
+  const at = await drawToasts([{ key: 1, request: {}, opener: null, refused: 'That did not work.', sending: TO_PI } as unknown as AwayCompose]);
+  expect(at.up!.lead).toBe('Not sent. That did not work.');
+  expect(at.limit).toBe(Infinity);
   // Another action's end takes the window's toast down with it, whichever it is (an Undo that took long).
-  await act(async () => set(null));
-  expect(up!.lead).toBe('Not sent. That did not work.');
-  await act(async () => (hook.closed(), set(null)));
-  expect(up).toBeNull();
+  await act(async () => at.set(null));
+  expect(at.up!.lead).toBe('Not sent. That did not work.');
+  await act(async () => (at.toasts.closed(), at.set(null)));
+  expect(at.up).toBeNull();
 });

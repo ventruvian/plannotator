@@ -41,6 +41,10 @@ export interface InboxToastModel {
   onReply?: () => void;
   /** One more action (compose: Open the thread just sent, or Drafts). */
   action?: { label: string; onPress: () => void };
+  /** `action` is the only way back from what it says, as an Undo is (a held Send's Cancel). */
+  wayBack?: boolean;
+  /** What it speaks for, when compose/composeAway.ts put it there: how that tells its own toasts, and an outdated one. */
+  about?: object;
   /**
    * What the live region says in place of lead and detail, when the line is
    * kept short for one line and a screen reader should still hear the whole
