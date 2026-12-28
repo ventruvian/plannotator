@@ -43,12 +43,10 @@ export interface InboxToastModel {
   onReply?: () => void;
   /** One more action (compose: Open the thread just sent, or Drafts). */
   action?: { label: string; onPress: () => void };
-  /** The only thing that says it, with the only way back (a held Send's Cancel, a refused one's Reopen): it comes back after any toast that took its place, until its time is up. */
+  /** The only thing that says it, with the only way back (a held Send's Cancel, a refused one's Reopen): it comes back after any toast that took its place, until its time is up or it is closed. */
   stays?: true;
   /** The answer to something done a while ago: the person has not gone on to it, so an Undo under it comes back. */
   late?: boolean;
-  /** The person closed it: its ×, or a swipe. */
-  onClosed?: () => void;
   /** What the live region says in place of the words on screen, where a listener needs the whole sentence. */
   speech?: string;
 }

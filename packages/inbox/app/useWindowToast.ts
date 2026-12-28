@@ -5,7 +5,8 @@
  * with the toast on screen on top:
  * - An Undo, or a problem not up long enough to be read, comes back after news that took its place. Something new the
  *   person did (a toast with its own Undo or button) ends both: they have gone on. An answer that comes `late` is news,
- *   whatever its button; and what `stays` comes back after anything.
+ *   whatever its button; and what `stays` comes back after anything, until its time is up or its own id is dismissed.
+ *   Put aside (the tour; New message open, for a refusal), it is off the screen and its clock stands still.
  * - A problem with no Undo stays until it is closed.
  * - The clock stops while anything holds it: a pointer or focus on the toast, a swipe, a hidden tab. A toast's `until`
  *   is the server's clock: nothing stops it, and past it the toast is gone wherever it is.
@@ -29,6 +30,8 @@ const TOAST_MS = 7_000;
 const LEAST_MS = 1_500;
 /** Up this long, a problem has been read. */
 const READ_MS = 2_500;
+/** Back in the place of another, what `stays` takes no press this long: a double click was for the one before. */
+const BACK_MS = 400;
 /** An Undo on its way keeps its toast this long at most; its end is told either way. */
 const BUSY_MS = 30_000;
 
@@ -37,6 +40,10 @@ interface Entry {
   left: number;
   seen: number;
   busy: boolean;
+  /** What `stays`, not on screen yet: the live region says it then. */
+  unsaid?: boolean;
+  /** When it came back in the place of another. */
+  back?: number;
 }
 
 export function isProblem(toast: ToastWords): boolean {
@@ -53,7 +60,8 @@ export function createWindowToast(announce: (toast: ToastWords) => void) {
   let ids = 0;
   const holds = new Set<string>();
   const heard = new Set<() => void>();
-  const top = () => stack.at(-1);
+  let aside: ((toast: InboxToastModel) => boolean) | null = null;
+  const top = () => stack.findLast(({ toast }) => !aside?.(toast));
   const live = ({ toast, busy }: Entry) => busy || toast.until === undefined || Date.now() < toast.until;
 
   const stop = () => {
@@ -80,11 +88,16 @@ export function createWindowToast(announce: (toast: ToastWords) => void) {
   const set = (asked: Entry[]) => {
     stop();
     const next = asked.filter(live);
-    const back = next.at(-1) !== top();
     const gone = stack.filter((entry) => !entry.busy && !next.some(({ toast }) => toast.id === entry.toast.id));
+    const old = stack;
     stack = next;
     const entry = top();
-    if (entry && back) entry.left = Math.max(entry.left, LEAST_MS);
+    if (entry && entry.toast !== view?.toast) {
+      entry.left = Math.max(entry.left, LEAST_MS);
+      if (view && old.includes(entry)) entry.back = Date.now();
+      if (entry.unsaid) announce(entry.toast);
+      entry.unsaid = false;
+    }
     start();
     changed();
     for (const { toast } of gone) toast.onGone?.();
@@ -92,6 +105,8 @@ export function createWindowToast(announce: (toast: ToastWords) => void) {
   const drop = (entry: Entry) => {
     if (stack.includes(entry)) set(stack.filter((other) => other !== entry));
   };
+
+  const justBack = ({ back = -Infinity }: Entry) => Date.now() - back < BACK_MS;
 
   const keepQuiet = (next: Entry | null) => {
     const gone = quiet;
@@ -105,11 +120,12 @@ export function createWindowToast(announce: (toast: ToastWords) => void) {
   const show = (words: ToastWords, ms = TOAST_MS): ToastShown => {
     const now = top();
     if (words.hidden && now?.toast.onUndo) return announce({ ...words, onUndo: undefined });
-    announce(words);
+    if (!words.stays) announce(words);
     stop();
     const problem = isProblem(words);
     const wentOn = !problem && !words.late && !!(words.onUndo || words.action);
-    const entry: Entry = { toast: { ...words, id: ++ids }, left: problem ? Infinity : ms, seen: 0, busy: false };
+    const entry: Entry = { toast: { ...words, id: ++ids }, left: problem ? Infinity : ms, seen: 0, busy: false, unsaid: words.stays };
+    if (words.stays && words.action) entry.toast.action = { ...words.action, onPress: () => void (justBack(entry) || words.action!.onPress()) };
     if (wentOn) keepQuiet(words.hidden ? entry : null);
     if (words.hidden) {
       set(stack.filter((other) => other === now || other.toast.stays));
@@ -117,7 +133,9 @@ export function createWindowToast(announce: (toast: ToastWords) => void) {
     }
     const waits = ({ toast, seen, busy }: Entry) =>
       !busy && (toast.stays || (!wentOn && (toast.onUndo ? true : isProblem(toast) && seen < READ_MS && !(toast.lead === words.lead && toast.detail === words.detail))));
-    set([...stack.filter(waits), entry]);
+    // A refusal has no end: what has one, and would come back after it, goes first.
+    const first = words.stays && problem ? stack.filter((other) => waits(other) && other.left !== Infinity) : [];
+    set([...stack.filter((other) => waits(other) && !first.includes(other)), entry, ...first]);
     if (words.until !== undefined) setTimeout(() => set(stack), words.until - Date.now());
     return entry.toast.id;
   };
@@ -157,13 +175,24 @@ export function createWindowToast(announce: (toast: ToastWords) => void) {
 
   return {
     show,
-    /** That toast goes, wherever it is; with no id the one on screen. What waited under it comes back. */
-    dismiss: (id: number | undefined = top()?.toast.id) => dismissWhere((toast) => toast.id === id),
+    /** That toast goes, wherever it is; with no id the one on screen, never one that `stays`. What waited under it comes back. */
+    dismiss: (id: number | undefined = top()?.toast.stays ? undefined : top()?.toast.id) => dismissWhere((toast) => toast.id === id),
     dismissWhere,
-    /** Everything goes, what waits too (the tour starts over the window). */
+    /** Its ×, or a swipe. */
+    close: (id: number) => {
+      const entry = stack.find(({ toast }) => toast.id === id);
+      if (entry && !justBack(entry)) drop(entry);
+    },
+    /** What `which` names is off the screen until this is called again (null: nothing is). */
+    putAside: (which: typeof aside) => {
+      stop();
+      aside = which;
+      set(stack);
+    },
+    /** Everything goes, what waits too (the tour starts over the window), but what `stays`. */
     clear: () => {
       keepQuiet(null);
-      set([]);
+      set(stack.filter(({ toast }) => toast.stays));
     },
     canUndo: () => undoable() !== undefined,
     /** An Undo, by its toast's button (`id`) or by `Z`. */

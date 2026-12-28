@@ -145,6 +145,74 @@ test('what stays comes back after anything that took its place, with the time it
   expect(up(toasts)).toBeNull();
 });
 
+const heldSend = (lead: string, onPress: () => unknown = () => {}) => ({ icon: 'clock' as const, lead, stays: true as const, action: { label: 'Cancel', onPress: () => void onPress() } });
+const refusal = (lead: string) => ({ icon: 'warn' as const, lead, stays: true as const, action: { label: 'Reopen', onPress: () => {} } });
+
+test('what stays goes by its own id only: another action that takes the toast on screen away, or a cleared window, leaves it', () => {
+  const toasts = start();
+  const id = toasts.show(heldSend('Starts when it is back'), 12_000);
+  toasts.dismiss();
+  toasts.clear();
+  expect(up(toasts)).toBe('Starts when it is back');
+  toasts.dismiss(id!);
+  expect(up(toasts)).toBeNull();
+});
+
+test('put aside, what stays is off the screen and its time stands still; it is there again after, and said once in all', () => {
+  const said: string[] = [];
+  const toasts = createWindowToast((toast) => void said.push(toast.lead));
+  let pressed = 0;
+  toasts.show(heldSend('Starts when it is back', () => pressed++), 12_000);
+  toasts.putAside((toast) => toast.stays === true);
+  expect(up(toasts)).toBeNull();
+  // One that comes meanwhile waits too, and is said as it is first on screen: nobody could act on it before.
+  toasts.show(refusal('Not sent.'));
+  jest.advanceTimersByTime(60_000);
+  toasts.show({ icon: 'check', lead: 'Link copied' }, 2_000);
+  expect([up(toasts), ...said]).toEqual(['Link copied', 'Starts when it is back', 'Link copied']);
+  jest.advanceTimersByTime(2_100);
+  toasts.putAside(null);
+  expect(up(toasts)).toBe('Starts when it is back');
+  // Nothing was in its place, so a press is meant for it.
+  toasts.get()!.toast.action!.onPress();
+  expect(pressed).toBe(1);
+  jest.advanceTimersByTime(11_900);
+  expect(up(toasts)).toBe('Starts when it is back');
+  jest.advanceTimersByTime(200);
+  expect(up(toasts)).toBe('Not sent.');
+  toasts.show({ icon: 'check', lead: 'Link copied' }, 2_000);
+  jest.advanceTimersByTime(2_100);
+  expect([up(toasts), ...said]).toEqual(['Not sent.', 'Starts when it is back', 'Link copied', 'Not sent.', 'Link copied']);
+});
+
+test('a refusal has no end, so it comes after what has one: an Undo that is up can still be pressed', () => {
+  const toasts = start();
+  let undone = 0;
+  toasts.show({ icon: 'archive', lead: 'Archived', onUndo: () => void undone++ });
+  toasts.show({ icon: 'clock', lead: 'Sending to Pi' }, 60_000);
+  toasts.show(refusal('Not sent.'));
+  expect(up(toasts)).toBe('Archived');
+  toasts.undo();
+  expect(undone).toBe(1);
+  expect(up(toasts)).toBe('Not sent.');
+});
+
+test('two held Sends, Cancel pressed twice: the second press, on the one that came back in its place, does nothing', () => {
+  const toasts = start();
+  const cancelled: string[] = [];
+  for (const lead of ['First', 'Second']) {
+    const id = toasts.show(heldSend(lead, () => (toasts.dismiss(id!), cancelled.push(lead))), 12_000);
+  }
+  toasts.get()!.toast.action!.onPress();
+  jest.advanceTimersByTime(250);
+  toasts.get()!.toast.action!.onPress();
+  toasts.close(toasts.get()!.toast.id);
+  expect([up(toasts), ...cancelled]).toEqual(['First', 'Second']);
+  jest.advanceTimersByTime(250);
+  toasts.get()!.toast.action!.onPress();
+  expect([up(toasts), ...cancelled]).toEqual([null, 'Second', 'First']);
+});
+
 test('two things said at once are both said', () => {
   const words = createLiveWords();
   const said: string[] = [];

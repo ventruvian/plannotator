@@ -2110,8 +2110,8 @@ function Inbox() {
   const { spent: launchTipSpent, tip: launchTip } = useLaunchTipClaim();
   const openCompose = (request: ComposeRequest, opener?: HTMLElement | null) => {
     composeOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    // "Draft saved" has nothing left to offer, and its Reopen would take the place of what is open now.
-    toasts.dismissWhere((toast) => toast.action?.label === 'Reopen');
+    // "Draft saved" has nothing left to offer, and its Reopen would take the place of what is open now. A refusal waits.
+    toasts.dismissWhere((toast) => toast.action?.label === 'Reopen' && !toast.stays);
     const kept = request.draft ? composeAway.keptFor(request.draft) : null; // A refused Send's draft: its own dialog again.
     if (kept) return reopenCompose(kept.key, composeOpener.current);
     setCompose(request);
@@ -2214,12 +2214,12 @@ function Inbox() {
       setShown((current) => (current === null ? groups : addOwnThreads(current, groups, [sent.threadId])));
     });
     if (sent.draftId) void refreshDrafts();
-    // An answer that comes as the next message is being written has no Open: the thread would open under that one.
+    // An answer that comes as the next message is being written, or in the tour, has no Open: the thread would open under that.
     const open = () => {
       dismissToast();
       go({ page: 'inbox', project: routeRef.current.page === 'inbox' ? routeRef.current.project : null, thread: sent.threadId });
     };
-    if (!sent.coordinator) showToast({ ...sentToast(sent, closed && pagesRef.current.composing ? null : open), late: closed }, 7000);
+    if (!sent.coordinator) showToast({ ...sentToast(sent, closed && (pagesRef.current.composing || routeRef.current.page === 'tour') ? null : open), late: closed }, 7000);
   };
   /** "Send to that thread": compose's message went into the open thread that had the typed name; that thread opens. */
   const composeJoined = (joined: ComposeJoined) => {
@@ -2239,8 +2239,8 @@ function Inbox() {
     if (held.draftId) setDrafts((current) => current.filter((d) => d.id !== held.draftId));
     if (!closed) closeCompose(held.draftId ? draftNeighbour(held.draftId) : null);
     if (held.draftId) void refreshDrafts();
-    const { toast: heldToast, ms } = heldLaunchToast(held, showToast, dismissToast, () => void refreshDrafts());
-    showToast({ ...heldToast, late: closed }, ms);
+    const { toast: heldToast, ms } = heldLaunchToast(held, showToast, () => dismissToast(id || undefined), () => void refreshDrafts());
+    const id = showToast({ ...heldToast, late: closed }, ms);
   };
   const lastSentRef = useRef(lastSent);
   const rememberSent = (session: string) => {
@@ -2470,7 +2470,7 @@ function Inbox() {
     read: refreshRead,
   });
   const hiddenInList = useHiddenInList(afterWrite, showToast);
-  useAwayToasts({ away: composeAway, waits: compose !== null || route.page === 'tour', toasts, onReopen: (key) => (closeSearch('opened'), reopenCompose(key)) });
+  useAwayToasts({ away: composeAway, composing: compose !== null, tour: route.page === 'tour', toasts, onReopen: (key) => (closeSearch('opened'), reopenCompose(key)) });
   /**
    * A write that failed: the Inbox's own words, or plain ones (toastError.ts); what to do always shows whole. A write
    * held for another machine (linked machines) did not fail: it waits in this Inbox's outbox and applies when that

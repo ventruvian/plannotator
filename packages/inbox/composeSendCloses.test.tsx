@@ -19,7 +19,7 @@ import { join } from 'node:path';
 
 import { NO_BROWSER } from '../../tests/helpers/no-browser';
 import { SERVER_SCRIPT } from '../../tests/helpers/inbox-dom-server-script';
-import type { AwayCompose } from './compose/composeAway';
+import type { AwayCompose, ComposeSending } from './compose/composeAway';
 import { createWindowToast } from './app/useWindowToast';
 
 const hasDom = typeof document !== 'undefined';
@@ -27,6 +27,7 @@ const { InboxApp } = (hasDom ? await import('./App') : {}) as typeof import('./A
 const { useAwayToasts, useComposeAway } = (hasDom ? await import('./compose/composeAway') : {}) as typeof import('./compose/composeAway');
 const { COMPOSE_BOARD_CHOICE_KEY } = (hasDom ? await import('./compose/model') : {}) as typeof import('./compose/model');
 const { laterArm, laterArmedAt, laterDisarm } = (hasDom ? await import('./data/later') : {}) as typeof import('./data/later');
+const { setSkillScope, withProjectSkills } = (hasDom ? await import('./data/skillScope') : {}) as typeof import('./data/skillScope');
 
 type Answer = { status: number; body: Record<string, unknown> };
 type Sent = Record<string, unknown> & { to: { launch?: Record<string, unknown> }; body: string; idempotency_key: string; draft_id?: string };
@@ -44,13 +45,25 @@ let sends: Sent[];
 let answerSend: (send: Sent) => Promise<Answer | null> | Answer | null;
 /** What the sessions read says can be started (the test Inbox starts nothing). */
 let launch: Record<string, unknown> | null;
+/** The threads an older computer's row was told of, as the one that asks for its update. */
+let asks: string[];
 let refuseDrafts: boolean;
 let refuseLater: Answer | null;
+/** The answer to a draft's save waits for this. */
+let slowDrafts: Promise<unknown> | null;
+/** Every read, by its path. */
+let reads: string[];
+/** The window's own event stream: what the Inbox says of its own accord. */
+const hears = new Map<string, Set<(event: unknown) => void>>();
+const frame = (name: string, data: unknown) => act(() => hears.get(name)?.forEach((hear) => hear({ data: JSON.stringify(data), lastEventId: '' })));
 /** A linked computer's launch block (null: no computer is linked), answered through the forward. */
 let mini: Record<string, unknown> | null;
+let miniUpdate: Record<string, unknown> | undefined;
 const SELF = 'ibx_01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const MINI = 'ibx_01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const machine = (id: string, name: string, over = {}) => ({ id, name, self: false, state: 'online', since: '2026-12-01T09:00:00.000Z', reason: null, version: '0.29.0', address: null, both_ways: true, waiting: 0, list_cursor: 1, snoozes: true, launch: true, ...over });
+
+const machines = () => [machine(SELF, 'MacBook', { self: true, launch: null }), machine(MINI, 'Mac mini', { update: miniUpdate })];
 
 function loopback(path: string, method = 'GET', body?: string, headers: Record<string, string> = {}): Promise<{ status: number; text: string }> {
   return new Promise((done, fail) => {
@@ -106,18 +119,25 @@ afterAll(async () => {
 beforeEach(async () => {
   if (!hasDom) return;
   sends = [];
+  asks = [];
   answerSend = () => null;
   launch = null;
   refuseDrafts = false;
   refuseLater = null;
+  slowDrafts = null;
+  reads = [];
+  hears.clear();
   mini = null;
+  miniUpdate = undefined;
   savedFetch = globalThis.fetch;
   const json = ({ status, body }: Answer) => Response.json(body, { status });
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     const method = init?.method ?? 'GET';
     const body = init?.body ? String(init.body) : undefined;
-    if (mini && path.startsWith('/api/inbox/machines')) return json({ status: 200, body: { self: SELF, machines: [machine(SELF, 'MacBook', { self: true, launch: null }), machine(MINI, 'Mac mini')] } });
+    if (method === 'GET') reads.push(path);
+    if (path === `/api/inbox/machines/${MINI}/update/asked`) return (asks.push(JSON.parse(body!).thread_id), json({ status: 200, body: {} }));
+    if (mini && path.startsWith('/api/inbox/machines')) return json({ status: 200, body: { self: SELF, machines: machines() } });
     if (mini && path.startsWith(`/api/inbox/m/${MINI}/sessions`)) return json({ status: 200, body: { serverSession: 't', home: '/Users/mini', projects: [], launch: mini } });
     if (method === 'POST' && (path === '/api/inbox/messages' || path === `/api/inbox/m/${MINI}/messages`)) {
       const send = JSON.parse(body!) as Sent;
@@ -127,13 +147,20 @@ beforeEach(async () => {
     }
     if (method === 'POST' && path === '/api/inbox/later' && refuseLater) return json(refuseLater);
     if (method === 'POST' && refuseDrafts && /\/drafts\/[^/]+$/.test(path)) return json({ status: 500, body: { code: 'internal', error: 'No room.' } });
+    if (path === '/api/inbox/outbox/k1') return json({ status: 200, body: { entry: HELD.body.outbox } });
+    if (path === '/api/inbox/skills?thread=msg_open') return json({ status: 200, body: { project_skills: [{ name: 'ship-it', root: 'universal', dir: '/work/.agents/skills/ship-it' }] } });
     const answer = await loopback(path, method, body);
+    if (slowDrafts && method === 'POST' && /\/drafts\/[^/]+$/.test(path)) await slowDrafts;
     if (launch && path.startsWith('/api/inbox/sessions')) return json({ status: answer.status, body: { ...JSON.parse(answer.text), launch } });
+    // The list names every linked computer.
+    if (mini && miniUpdate && answer.text.includes('"sections"')) return json({ status: answer.status, body: { ...JSON.parse(answer.text), machines: machines() } });
     return new Response(answer.text, { status: answer.status, headers: { 'Content-Type': 'application/json' } });
   }) as typeof fetch;
   savedEventSource = (globalThis as Record<string, unknown>).EventSource;
   (globalThis as Record<string, unknown>).EventSource = class {
-    addEventListener() {}
+    addEventListener(name: string, hear: (event: unknown) => void) {
+      hears.set(name, (hears.get(name) ?? new Set()).add(hear));
+    }
     close() {}
   };
   await poll('ses_a', 'claude-code');
@@ -149,6 +176,7 @@ afterEach(async () => {
   globalThis.fetch = savedFetch;
   (globalThis as Record<string, unknown>).EventSource = savedEventSource;
   laterDisarm('compose');
+  setSkillScope(null);
   // The Board choice is remembered in the browser: left on, a later test's Send takes it or not as the settings happen to load.
   localStorage.removeItem(COMPOSE_BOARD_CHOICE_KEY);
   const { serverSession, drafts: left } = await read<{ serverSession: string; drafts: { id: string }[] }>('/api/inbox/drafts');
@@ -164,6 +192,8 @@ async function until(check: () => boolean | Promise<boolean>, what: string) {
   }
   throw new Error(`timed out waiting for ${what}`);
 }
+/** A notice back in the place of another takes no press this long (app/useWindowToast.ts). */
+const BACK_MS = 450;
 const settle = (ms = 50) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
 
 const dialog = () => document.querySelector('dialog[data-compose]') as HTMLDialogElement | null;
@@ -365,6 +395,7 @@ test.skipIf(!hasDom)('two at once: the second New message starts empty with its 
   expect((await drafts()).map((d) => d.body)).toEqual(['First idea.']);
   press(toastAction());
   await until(() => toastAction()?.textContent === 'Reopen', 'the refusal offered again');
+  await settle(BACK_MS);
   press(toastAction());
   await until(() => dialog() !== null, 'the first again');
   expect(words()).toBe('First idea.');
@@ -464,10 +495,10 @@ test.skipIf(!hasDom)('a reopened draft with a file: refused, Reopen still has th
 });
 
 /** A draft written before the window opens, so its row can be deleted there. */
-async function keepDraft(body: string) {
+async function keepDraft(body: string, session?: string) {
   const { serverSession } = await read<{ serverSession: string }>('/api/inbox/settings');
   const id = `drf_${'3'.repeat(26)}`;
-  expect((await loopback(`/api/inbox/drafts/${id}`, 'POST', JSON.stringify({ serverSession, body, to: null, project: null, files: [], base: null }))).status).toBe(200);
+  expect((await loopback(`/api/inbox/drafts/${id}`, 'POST', JSON.stringify({ serverSession, body, to: session ? { host: 'claude-code', session } : null, project: session ? { id: project.id, name: 'billing', root: project.root } : null, files: [], base: null }))).status).toBe(200);
   return id;
 }
 const undo = () => document.querySelector('[data-inbox-toast] [data-toast-undo]');
@@ -585,14 +616,56 @@ test.skipIf(!hasDom)("a refusal's toast goes with what it says: opened from its 
   expect(toast() ?? '').not.toContain('Second reason.');
 });
 
-test.skipIf(!hasDom)('the tour is not the place for a refusal: it is said again once the tour is left', async () => {
-  await refuseOne('Retry me.');
+test.skipIf(!hasDom)('the tour is not the place for a refusal or a held Send: both are there again once the tour is left, and an answer meanwhile offers no Open', async () => {
+  const later = gate();
+  answerSend = (send) => (send.body.startsWith('Rotate') ? HELD : send.body === 'Retry me.' ? refused('agent_unavailable', 'First reason.') : later.answer);
+  await sendToMini('Rotate the staging password.');
+  await until(() => toastAction()?.textContent === 'Cancel', 'the held Send');
+  for (const words of ['Retry me.', 'Then this.']) {
+    await openCompose();
+    await pick('ses_a');
+    type(words);
+    pressSend();
+    await until(() => dialog() === null, `closed: ${words}`);
+  }
+  await until(() => sends.length === 3, 'all three sent');
   goTo('#tour=2');
   await settle(500);
+  expect(toastAction()).toBeNull();
+  later.open(null);
+  await until(() => toast()?.includes('Sent to Claude Code') === true, 'the answer, over the tour');
+  expect(toastAction()).toBeNull();
+  closeToast();
+  await settle(200);
   expect(toast()).toBeNull();
   goTo('');
+  await until(() => toastAction()?.textContent === 'Cancel', 'the held Send, after the tour');
+  await settle(BACK_MS);
+  closeToast();
   await until(() => toastAction()?.textContent === 'Reopen', 'the refusal, after the tour');
 }, 20_000);
+
+test.skipIf(!hasDom)('a New message closed with words while a refusal waits: "Draft saved" with its Reopen comes first, the refusal after it', async () => {
+  const first = gate();
+  answerSend = () => first.answer;
+  await renderApp();
+  await openCompose();
+  await pick('ses_a');
+  type('First idea.');
+  pressSend();
+  await until(() => dialog() === null, 'the first on its way');
+  await openCompose();
+  type('Second idea.');
+  first.open(refused('agent_unavailable', 'First reason.'));
+  await settle(200);
+  escape();
+  await until(() => dialog() === null, 'the second kept');
+  await settle(200);
+  expect(toast()).toContain('Draft saved');
+  expect(toastAction()?.textContent).toBe('Reopen');
+  closeToast();
+  await until(() => toast()?.includes('First reason.') === true, 'the refusal');
+});
 
 test.skipIf(!hasDom)('a reaction made while a refusal is on screen: Z takes it back, as the window says, and the refusal is there again', async () => {
   // Plain news: a message with an open question takes no reaction.
@@ -638,20 +711,21 @@ test.skipIf(!hasDom)('refused as its place is gone: its Drafts row still opens t
 }, 20_000);
 
 /** The toasts alone, over a window that is only its one toast. */
-async function drawToasts(refused?: string) {
+async function drawToasts(refused?: string, sending: Partial<ComposeSending> = {}) {
   const toasts = createWindowToast(() => {});
   const at = { away: null! as ReturnType<typeof useComposeAway>, toasts, up: () => toasts.get()?.toast ?? null };
   const Window = () => {
     at.away = useComposeAway();
-    useAwayToasts({ away: at.away, waits: false, toasts, onReopen: () => {} });
+    useAwayToasts({ away: at.away, composing: false, tour: false, toasts, onReopen: () => {} });
     return null;
   };
   host = document.createElement('div');
   root = createRoot(host);
   await act(async () => root!.render(<Window />));
-  await act(async () => at.away.leave({} as AwayCompose['request'], { draft: null, agent: 'Pi', projectName: 'billing', launched: false, later: false }, null));
+  const send = (over: Partial<ComposeSending>) => act(async () => at.away.leave({} as AwayCompose['request'], { draft: null, agent: 'Pi', projectName: 'billing', launched: false, later: false, ...over }, null));
+  await send(sending);
   if (refused) await act(async () => at.away.refuse(0, refused));
-  return at;
+  return { ...at, send };
 }
 
 test.skipIf(!hasDom)('an answer as "on its way" is about to be said: the answer stays, however long the window takes to draw it', async () => {
@@ -671,6 +745,6 @@ test.skipIf(!hasDom)("a refusal's toast has no time limit, and only Reopen or it
   // Another action's end takes the window's toast down with it, whichever it is.
   await act(async () => toasts.dismiss());
   expect(up()?.lead).toBe('Not sent. That did not work.');
-  await act(async () => (up()!.onClosed!(), toasts.dismiss()));
+  await act(async () => toasts.close(up()!.id));
   expect(up()).toBeNull();
 });

@@ -9,9 +9,9 @@
  * Each dialog has its own key, so a New message opened meanwhile is another one, with its own state. This is the
  * window's side; the dialog's is composeLeaves.ts.
  */
-import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DraftView } from '../api';
-import type { WindowToast } from '../app/useWindowToast';
+import { isProblem, type WindowToast } from '../app/useWindowToast';
 import type { InboxToastModel, ToastShown } from '../components/Toast';
 import type { ComposeRequest } from './dialogProps';
 
@@ -110,48 +110,43 @@ export function useDraftsNotSending(drafts: DraftView[] | null, gone: readonly A
   }, [drafts, gone]);
 }
 
+const isRefusal = (toast: Toast) => toast.stays === true && isProblem(toast);
+
 /**
  * What the window says of the Sends whose dialog closed: "Sending to …" while one is on its way, and a refusal with
- * Reopen. The answers are App.tsx's (composeSentToasts.ts); who is on screen, and what comes back, is the window's
- * toast's own rule (app/useWindowToast.ts).
+ * Reopen, once, until it is closed or no longer true. The answers are App.tsx's (composeSentToasts.ts); who is on
+ * screen, and what comes back, is the window's toast's own rule (app/useWindowToast.ts).
  */
-export function useAwayToasts({ away, waits, toasts, onReopen }: {
+export function useAwayToasts({ away, composing, tour, toasts, onReopen }: {
   away: ReturnType<typeof useComposeAway>;
-  /** No refusal now: New message is open, and its Reopen would take that one's place; or the tour is. */
-  waits: boolean;
-  toasts: Pick<WindowToast, 'show' | 'dismiss'>;
+  /** New message is open: a refusal waits, as its Reopen would take that one's place. */
+  composing: boolean;
+  /** The tour is on: every notice of a Send waits, as its button acts on the Inbox underneath. */
+  tour: boolean;
+  toasts: Pick<WindowToast, 'show' | 'dismiss' | 'get' | 'putAside'>;
   onReopen: (key: number) => void;
 }): void {
   const { gone } = away;
-  const [looked, look] = useReducer((n: number) => n + 1, 0);
-  /** The refusals said, by their toast's id, and those the person closed. */
-  const said = useRef(new Map<AwayCompose, number>()).current;
-  const closed = useRef(new WeakSet<AwayCompose>()).current;
+  /** The refusals said, by their toast's id. */
+  const said = useRef(new Map<AwayCompose, ToastShown>()).current;
   const spoken = useRef(new WeakSet<AwayCompose>()).current;
 
   useLayoutEffect(() => {
+    toasts.putAside(tour ? (toast) => toast.stays === true : composing ? isRefusal : null);
+  }, [toasts, tour, composing]);
+
+  useLayoutEffect(() => {
     for (const [one, id] of [...said]) {
-      if (!waits && gone.includes(one)) continue;
+      if (gone.includes(one)) continue;
       said.delete(one);
-      toasts.dismiss(id);
+      if (id) toasts.dismiss(id);
     }
-    if (waits) return;
     for (const one of gone) {
-      if (one.refused === null || said.has(one) || closed.has(one)) continue;
-      const id = toasts.show({
-        icon: 'warn',
-        lead: refusedWords(one.refused),
-        wrap: true,
-        stays: true,
-        action: { label: 'Reopen', onPress: () => onReopen(one.key) },
-        onClosed: () => void closed.add(one),
-        // Taken away by something else (the tour, another action's end): still not sent, so it is said again.
-        onGone: () => void (said.delete(one) && look()),
-      });
-      if (id) said.set(one, id);
+      if (one.refused === null || said.has(one)) continue;
+      said.set(one, toasts.show({ icon: 'warn', lead: refusedWords(one.refused), wrap: true, stays: true, action: { label: 'Reopen', onPress: () => onReopen(one.key) } }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gone, waits, looked]);
+  }, [gone]);
 
   const newest = gone.findLast((one) => one.refused === null && !one.sending.later);
   useEffect(() => {
@@ -159,7 +154,8 @@ export function useAwayToasts({ away, waits, toasts, onReopen }: {
     let id: ToastShown;
     const timer = setTimeout(() => {
       // Answered since, and not drawn yet: the answer's toast is up. A refusal of another one says more than this.
-      if (!away.isOut(newest) || said.size > 0) return;
+      const up = toasts.get()?.toast;
+      if (!away.isOut(newest) || (up && isRefusal(up))) return;
       spoken.add(newest);
       id = toasts.show(sendingToast(newest.sending), SENDING_TOAST_MS);
     }, SENDING_TOAST_AFTER_MS);
