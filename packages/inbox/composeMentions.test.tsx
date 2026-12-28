@@ -11,12 +11,16 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { INBOX_THREAD_MENTION_WORDS } from '@plannotator/core/inbox-thread-mention';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
+import type { InboxListRow } from '@plannotator/core/inbox-types';
 import type { DraftView, StartThreadInput } from './api';
 
 const hasDom = typeof document !== 'undefined';
 const { ComposeDialog } = (hasDom ? await import('./compose/ComposeDialog') : {}) as typeof import('./compose/ComposeDialog');
-const { resetReplyMentionsForTests, mentionsFor } = (hasDom ? await import('./threadMentions') : {}) as typeof import('./threadMentions');
+const { resetReplyMentionsForTests, mentionsFor, mentionTarget } = (hasDom ? await import('./threadMentions') : {}) as typeof import('./threadMentions');
 const { resetMachineRoutes, setSelfMachine } = (hasDom ? await import('./inboxUrl') : {}) as typeof import('./inboxUrl');
+const { createInboxQueryClient } = (hasDom ? await import('./data/client') : {}) as typeof import('./data/client');
+const { inboxKeys } = (hasDom ? await import('./data/keys') : {}) as typeof import('./data/keys');
 const catalog = (hasDom ? await import('@plannotator/ui/utils/skillCatalog') : {}) as typeof import('@plannotator/ui/utils/skillCatalog');
 
 const ROOT = '/Users/me/work/ledger';
@@ -24,7 +28,11 @@ const DRAFT = 'drf_01JD5DRAFT0000000000000000';
 const THREAD = 'msg_01JD5RATE00000000000000000';
 const SELF = 'ibx_01JD5SE1F00000000000000000';
 const FAR = 'ibx_01JD5FAR000000000000000000';
+const OTHER = 'msg_01JD5CARD00000000000000000';
 const MENTION = { thread_id: THREAD, title: 'Rate limit', label: 'Rate limit', at: 5 };
+
+const row = (id: string, name: string, project: string): InboxListRow =>
+  ({ thread_id: id, thread_name: name, subject: null, resolved_at: null, project: { id: project === 'ledger' ? 'p1' : `p_${project}`, name: project }, participants: [], author: { kind: 'agent', host: 'claude-code', session: 'ses_1' }, last_at: '2026-12-27T09:00:00.000Z' }) as unknown as InboxListRow;
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -32,12 +40,15 @@ let savedFetch: typeof fetch;
 let saves: Record<string, unknown>[];
 let sent: StartThreadInput[];
 let closed: number;
+let client: QueryClient;
 
 beforeEach(() => {
   if (!hasDom) return;
   saves = [];
   sent = [];
   closed = 0;
+  client = createInboxQueryClient();
+  client.setQueryData(inboxKeys.list(), { sections: [{ threads: [row(OTHER, 'Rate card', 'api'), row(THREAD, 'Rate limit', 'ledger')] }] });
   setSelfMachine(SELF);
   savedFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -93,14 +104,15 @@ async function until(check: () => boolean, what: string, ms = 3000) {
   }
 }
 
-async function open(draft: DraftView) {
+async function open(draft: DraftView | null) {
   host = document.createElement('div');
   document.body.appendChild(host);
   act(() => {
     root = createRoot(host!);
     root.render(
+      <QueryClientProvider client={client}>
       <ComposeDialog
-        request={{ draft }}
+        request={draft ? { draft } : {}}
         phone={false}
         current={{ id: 'p1', root: ROOT, name: 'ledger' }}
         lastSent={null}
@@ -127,7 +139,8 @@ async function open(draft: DraftView) {
           drafts: true,
           uploads: false,
         }}
-      />,
+      />
+      </QueryClientProvider>,
     );
   });
   await until(() => dialog()?.querySelector('button[data-compose-to]:not([data-loading])') != null, 'To');
@@ -143,6 +156,12 @@ async function type(value: string) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
+
+const key = (name: string) =>
+  act(async () => {
+    field().dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+  });
+const threadRows = () => [...document.querySelectorAll<HTMLElement>('[data-thread-picker] [role="option"]')].map((el) => el.textContent ?? '');
 
 const pressSend = () =>
   act(async () => {
@@ -191,4 +210,35 @@ test.skipIf(!hasDom)('closed, the dialog leaves nothing behind: a later message 
   act(() => root?.unmount());
   root = null;
   expect(mentionsFor(DRAFT, 'Read Rate limit')).toHaveLength(0);
+});
+
+test.skipIf(!hasDom)('[[ lists the threads that match, those of the project of the agent in To first; a pick is a mention, and Escape closes only the list', async () => {
+  await open(draftOf('Look at '));
+  await type('Look at [[rate');
+  await until(() => threadRows().length === 2, 'the thread list');
+  expect(threadRows()[0]).toContain('Rate limit');
+  await key('Escape');
+  expect(threadRows()).toHaveLength(0);
+  expect(closed).toBe(0);
+  await type('Look at ');
+  await type('Look at [[rate l');
+  await until(() => threadRows().length === 1, 'the list again');
+  await key('ArrowDown');
+  await key('Enter');
+  expect(field().value.trimEnd()).toBe('Look at Rate limit');
+  expect(dialog()!.querySelector(`[data-skill-ref-token="ib-mention:${THREAD}"]`)).not.toBeNull();
+  await pressSend();
+  await until(() => sent.length === 1, 'the Send');
+  expect(sent[0]!.body).toContain(INBOX_THREAD_MENTION_WORDS.inline(1, THREAD));
+});
+
+test.skipIf(!hasDom)('a mentioned thread the agent in To cannot open is said under the words', async () => {
+  await open(draftOf('Read Rate limit', { mentions: [{ ...MENTION, machine: FAR }] }));
+  expect(dialog()!.querySelector('[data-mention-unreadable]')?.textContent).toContain('Rate limit');
+});
+
+test.skipIf(!hasDom)("writing in New message never becomes the reply a phone's Mention in reply goes to", async () => {
+  await open(draftOf('Read Rate limit', { mentions: [MENTION] }));
+  await type('Read Rate limit now');
+  expect(mentionTarget(true, () => true)).toBeNull();
 });

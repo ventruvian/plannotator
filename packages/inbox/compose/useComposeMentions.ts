@@ -5,20 +5,21 @@
  */
 import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import type { InboxDraft, InboxReplyMention } from '@plannotator/core/inbox-types';
+import type { FieldMentionReader } from '@plannotator/ui/components/inbox-thread/reply';
 import { mentionsKey } from './model';
 import { clearReplyMentions, mentionsFor, noteDraftMentions, replyMentionsVersion, replyWordsWithMentions, subscribeReplyMentions, type MentionReader } from '../threadMentions';
 
 export interface ComposeMentions {
-  /** Where the field and the row menu find this message's mentions: its draft's id. */
-  id: string;
   /** The mentions standing in the words now, as a draft keeps them. */
   standing: readonly InboxReplyMention[];
   key: string;
+  /** What the field takes to hold them: the message answers no thread, so it says who reads it. */
+  field: { mentionThread: string; mentionReader: FieldMentionReader };
   /** The words the agent reads: each mention its reference, then the list of the threads. */
   words(body: string, reader?: MentionReader): string;
 }
 
-export function useComposeMentions(id: string, draft: Pick<InboxDraft, 'body' | 'mentions'> | null, body: string, reader: MentionReader): ComposeMentions {
+export function useComposeMentions(id: string, draft: Pick<InboxDraft, 'body' | 'mentions'> | null, body: string, reader: FieldMentionReader): ComposeMentions {
   // Before paint: a reopened draft's mentions stand from its first frame.
   useLayoutEffect(() => noteDraftMentions(id, draft), [id, draft]);
   // The dialog gone, nothing of it stays here: the draft has its mentions.
@@ -28,5 +29,5 @@ export function useComposeMentions(id: string, draft: Pick<InboxDraft, 'body' | 
   const standing = useMemo(() => mentionsFor(id, body), [id, body, version]);
   const { machine } = reader;
   const words = useCallback((text: string, other?: MentionReader) => replyWordsWithMentions(id, text, other ?? { machine }), [id, machine]);
-  return { id, standing, key: mentionsKey(standing), words };
+  return { standing, key: mentionsKey(standing), field: { mentionThread: id, mentionReader: reader }, words };
 }

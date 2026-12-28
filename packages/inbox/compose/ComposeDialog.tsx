@@ -603,8 +603,8 @@ export function ComposeDialog(props: ComposeDialogProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!box, body, nameState, reviewKind, reviewPick, reviewLink, linkChosen]);
   const draftId = useRef(request.draft?.id ?? inboxId('drf'));
-  // The threads its words mention, for the computer To's agent is on.
-  const mentions = useComposeMentions(draftId.current, draft, body, { machine: (start ? start.machine : targetOn) ?? null });
+  // The threads its words mention, for the agent in To (none yet: the project the person is looking at).
+  const mentions = useComposeMentions(draftId.current, draft, body, { machine: (start ? start.machine : targetOn) ?? null, project: target?.project ?? start?.project ?? current });
   useEffect(() => {
     sendKey.current = newUuid();
   }, [body, mentions.key, chosen, start?.agent, start?.project.id, start?.machine, threadName, nameState.edited ? '' : suggested, uploadIds.join(','), boardChip && boardRequest, reviewKind, reviewChanges, boxPull?.id]);
@@ -1346,6 +1346,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
             // caret, inside the dialog and above its footer, and Escape closes it before the dialog.
             caretMenu={caretMenu}
             escapeClosesMenu commands={shipIt.commands} skillFilter={shipIt.filter}
+            {...(box || viaAssistant ? {} : mentions.field)} // New review and the Inbox assistant take none.
             value={body}
             onChange={(value) => {
               setBody(value);
