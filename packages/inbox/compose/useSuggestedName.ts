@@ -4,10 +4,10 @@
  * same name again changes nothing on screen.
  */
 import { useEffect, useRef, useState } from 'react';
-import type { InboxDraft } from '@plannotator/core/inbox-types';
+import type { InboxUnsentWords } from '@plannotator/core/inbox-types';
 import { suggestThreadName, topicWords } from './model';
 
-export function useSuggestedName(wordsOf: (text: string) => string, body: string, files: readonly { name: string }[], opened: Pick<InboxDraft, 'mentions' | 'tags'>) {
+export function useSuggestedName(wordsOf: (text: string) => string, body: string, files: readonly { name: string }[], opened: Pick<InboxUnsentWords, 'mentions' | 'tags'>) {
   const names = files.map((file) => file.name).join('\n');
   /** What the words name now: the dialog keeps it current, since To's agents are read after this. */
   const picks = useRef(opened);

@@ -1,5 +1,5 @@
 /**
- * A New message draft keeps the threads and agents its words name (`InboxDraft.mentions`, `InboxDraft.tags`), by the
+ * A New message draft keeps the threads and agents its words name (`InboxUnsentWords`), by the
  * reply draft's own rules: each stays only while its label stands in the words. What regresses: a reopened draft whose
  * `[[` pick is plain words (the agent then never gets the thread), a pick carried on after its words were taken out (an
  * agent handed a message that no longer names it), and a save refused for a pick, which would lose the words.

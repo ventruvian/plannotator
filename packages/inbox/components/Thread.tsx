@@ -24,7 +24,8 @@ import { inboxLaunchedSession } from '@plannotator/core/inbox-run-line';
 import { ThreadTagLine } from './ThreadTagLine';
 import { inboxNoteAuthor, INBOX_ASSISTANT_WAITING_HOST, INBOX_UPLOAD_MAX_BYTES, inboxActionInDraft, inboxActionPersonMark, inboxLaunchInOrca, inboxLaunchInRex, inboxLaunchInT3, inboxLaunchRexUnstoppable, inboxLaunchStops, inboxPersonAnsweredSince, inboxSessionlessSend, inboxTagsOnly, isInboxAssistantRelay, isInboxNote, inboxT3WaitOf, type InboxAnnotationRecord, type InboxAttachmentState, type InboxDraftFile, type InboxMessageWire, type InboxQuestion, type InboxReplyDraft, type InboxReplyDraftTag, type InboxThread, type InboxUpload, isAgentAuthor, isPersonAuthor } from '@plannotator/core/inbox-types';
 import type { QuestionAnswer } from '@plannotator/core/question-block';
-import { replySendTags, useDraftTagsBack, useSeenTags } from '../thread/sendTags';
+import { replySendTags, useSeenTags } from '../thread/sendTags';
+import { draftTagsOf, NO_NAMES, useDraftTagsBack, useNamesInWords, type NamesInWords } from '../thread/namesInWords';
 import { parseInboxQuestionBlocks } from '@plannotator/core/inbox-questions';
 import { SentBy, StartedBy } from './StartedBy';
 import { EarlierMessages, useEarlierUsage } from '../thread/EarlierMessages';
@@ -544,13 +545,12 @@ export function ThreadPane({ coordinatorChat = false, showSubagents, fileHost, f
   takeTheirWords.current = (threadId, draft, was) => takeTheirWordsInto(draftTakes(), threadId, draft, was);
   takeMergedFiles.current = (threadId, draft, wanted) => takeMergedFilesInto(draftTakes(), threadId, draft, wanted);
   // The sessions the reply box's text tags with `@` (approval "inbox-tag-agents"), as the field reports them.
-  const [typedTags, setTaggedIds] = useState<readonly string[]>([]);
-  const [tagNames, setTagNames] = useState<ReadonlyMap<string, string>>(new Map()); // the name each has in the words
+  const { names: typedNames, ids: typedTags, setNames: setTypedNames } = useNamesInWords();
   // What Send does with the agents tagged in the words (approval "inbox-tag-handoff", A2): an Ask until a link says otherwise.
   const [typedMode, setTagMode] = useState<TagMode>('ask');
   const handPick = useHandOffPick(typedTags, typedMode); const { taggedIds, tagMode } = handPick; // "Hand off" in the "to" list (thread/handOffPick.ts)
-  const onTagsChange = useCallback((ids: readonly string[], names: ReadonlyMap<string, string>) => {
-    setTagNames(names), setTaggedIds(tagSeam ? [] : ids); // a coordinator's chat: a tag is the agent's name in the words, never a recipient
+  const onTagsChange = useCallback((ids: readonly string[], names: NamesInWords) => {
+    setTypedNames(tagSeam ? NO_NAMES : names); // a coordinator's chat: a tag is the agent's name in the words, never a recipient
     if (ids.length === 0) setTagMode('ask');
   }, [tagSeam]);
   /** `discarded`: Discard closed it, so a file still uploading stops instead of joining the draft. */
@@ -563,7 +563,7 @@ export function ThreadPane({ coordinatorChat = false, showSubagents, fileHost, f
     replyDraft.flush();
     ownedFor.current = null;
     setBox({ open: false, text: '' });
-    setTaggedIds([]); handPick.set(null);
+    setTypedNames(NO_NAMES); handPick.set(null);
     if (!discarded && keepsReplyDraft(thread.thread_id)) landLater(thread.thread_id, replyFiles.detach());
     replyFiles.reset();
   };
@@ -1112,7 +1112,7 @@ export function ThreadPane({ coordinatorChat = false, showSubagents, fileHost, f
   const tagOpts: TagOption[] = useMemo(() => (tagSeam ?? ((o: TagOption[]) => o))(namedTagOptions(tagOptions(taggable, tagOwner, thread.project.id, whenTime), agentNames)), [taggable, tagOwner, thread.project.id, agentNames, tagSeam]); // a coordinator's chat: its own list
   // Until the list is read (or from an older Inbox) `@` is plain text.
   const swarmAdd = useSwarmAddLink(thread, participants, onChanged, (error) => onToast?.({ icon: 'warn', lead: 'Not made a swarm', detail: error })); // Swarm on: the add line's Make this a swarm
-  // A kept draft keeps its tags (InboxReplyDraft.tags): the box tags them again while their `@label` stands, and each save names the box's own.
+  // A kept draft keeps its tags (InboxUnsentWords.tags): the box tags them again while their `@label` stands, and each save names the box's own.
   const draftTagsBack = useDraftTagsBack(replyDraft.draft?.tags);
   const tagsNamed = useRef(false);
   const seenTags = useSeenTags(tagOpts);
@@ -1123,9 +1123,9 @@ export function ThreadPane({ coordinatorChat = false, showSubagents, fileHost, f
     // Until the box has tagged someone, its empty list says nothing: the draft's own tags wait to be tagged again.
     if (tagSeam || (typedTags.length === 0 && !tagsNamed.current)) return;
     tagsNamed.current = true;
-    replyDraft.tags(typedTags.flatMap((id) => (seenTags.has(id) ? [{ session: id, label: tagNames.get(id) ?? seenTags.get(id)!.label }] : [])));
+    replyDraft.tags(draftTagsOf(typedNames));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typedTags, tagOpts, tagSeam]);
+  }, [typedNames, tagOpts, tagSeam]);
   const composerTags = useMemo(
     () =>
       taggable
@@ -2213,7 +2213,7 @@ export function ThreadPane({ coordinatorChat = false, showSubagents, fileHost, f
         takeDraftFiles([], '');
         const others = replyFiles.current().length > 0;
         setBox({ open: others, text: '' });
-        if (!others) setTaggedIds([]);
+        if (!others) setTypedNames(NO_NAMES);
         announce('This reply was sent or discarded in another window.');
       }
     });
@@ -2871,7 +2871,7 @@ export function ThreadPane({ coordinatorChat = false, showSubagents, fileHost, f
     setBox({ open: later || wanted, text: '' });
     if (wanted) focusSent.current = false;
     if (carriedWords && quoteRef.current === quote) forgetQuote();
-    setTaggedIds([]);
+    setTypedNames(NO_NAMES);
     setTagMode('ask'); handPick.set(null);
     // The pill's choice resets after Send: the next reply follows the last writer until the box holds something or the person aims it.
     rcptAim.forget();
@@ -3191,7 +3191,7 @@ export function ThreadPane({ coordinatorChat = false, showSubagents, fileHost, f
       const planKey = planPartKey(parts, planMark, current.messages); // the reply to the plan's session carries the card's answer
       // Every tag of this Send (the words', the pill's other recipients' and every carried comment's), once each, on the last reply.
       const { sendTags, ownTag } = replySendTags(
-        parts, [...taggedIds, ...pillExtra], { typed: typedTags, names: tagNames, draft: draftTags, words: sendWords, seen: seenTags },
+        parts, [...taggedIds, ...pillExtra], { typed: typedNames, draft: draftTags, words: sendWords, seen: seenTags },
         tagSeam ? null : tagOpts, // a coordinator's chat: a tag (words' or a comment's) names the agent to use, and goes to no one
         sendMode,
         addedIds(pillExtra, rcptAgents), // picked under "Add an agent": added, as "Add instead" adds

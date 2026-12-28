@@ -10,6 +10,7 @@ import { ToPicker } from '../compose/ToPicker';
 import { PhoneToSheet } from '../compose/PhoneToSheet';
 import { agentsPickable, findToSession, type ToMachine } from '../compose/toMachines';
 import type { StartThreadInput } from '../api';
+import { asInWords, NO_NAMES, type NamesInWords } from '../thread/namesInWords';
 import type { TagHandOffWords } from '../tags';
 import { SwarmBadge } from './SwarmBadge';
 import { SWARM_TO_MARKS_DESK, SwarmToButton } from './SwarmToButton';
@@ -17,7 +18,6 @@ import { carriesSwarm, swarmWordsFor } from './swarmSkillWords';
 import { useSwarmTip } from './useSwarmTip';
 
 const NOBODY: ReadonlySet<string> = new Set();
-const NO_NAMES: ReadonlyMap<string, string> = new Map();
 const NO_PICKS: SwarmPick[] = [];
 /** A reply's Hand off in New message, which has no thread yet to hand on: the agent takes To's place. */
 const SEND_INSTEAD: TagHandOffWords = { lead: 'Sends to', link: (label) => `Send to ${label} instead` };
@@ -30,13 +30,12 @@ export interface SwarmPick {
 }
 
 /** New message's other agents as Send carries them: each `{ host, session }`, with `machine` when it runs on another computer than the thread's, `label` when the words name it (`named`: `@label`), and its `mode`. */
-export function swarmPickTags(picks: readonly SwarmPick[], machines: readonly ToMachine[], threadMachine: string | null, selfId: string | null, named?: ReadonlyMap<string, string>): NonNullable<StartThreadInput['tags']> {
+export function swarmPickTags(picks: readonly SwarmPick[], machines: readonly ToMachine[], threadMachine: string | null, selfId: string | null, named: NamesInWords = NO_NAMES): NonNullable<StartThreadInput['tags']> {
   return picks.map((p) => {
     const on = machines.find((m) => m.key === p.machineKey)?.machine ?? null;
     // The thread's own computer needs no `machine`; this computer, seen from a linked one, is named by its id.
     const machine = on === threadMachine ? null : (on ?? selfId);
-    const label = named?.get(p.target.session);
-    return { host: p.target.host, session: p.target.session, ...(label ? { label } : {}), ...(machine ? { machine } : {}), ...(p.mode ? { mode: p.mode } : {}) };
+    return asInWords({ host: p.target.host, session: p.target.session, ...(machine ? { machine } : {}), ...(p.mode ? { mode: p.mode } : {}) }, named);
   });
 }
 
@@ -96,7 +95,7 @@ export function useSwarmPicks(input: {
   words: string;
   setWords: (change: (words: string) => string) => void;
   /** The agents the words name with `@` (compose/useComposeTags.ts), each with the name it has there. */
-  tagged?: ReadonlyMap<string, string>;
+  tagged?: NamesInWords;
   /** "Send to X instead": the session it put in To (`first` is that one then), and the one of To's own that waits. */
   instead?: { session: string | null; own: string | null; set: (session: string | null) => void };
   /** A phone's one list is To's own too: the row To names (or a start's key), To's own picks, and what To can start where. */

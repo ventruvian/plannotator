@@ -1264,7 +1264,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     after: afterPicker,
     words: said, // Never a mentioned title's: it can hold `/swarm`.
     setWords: (change) => setBody((was) => aroundMentions(was, mentions.standing, change)),
-    tagged: tags.labels, instead: { session: instead, own: ownChosen, set: setInstead },
+    tagged: tags.names, instead: { session: instead, own: ownChosen, set: setInstead },
     to: { selected: toSelected, start: pickStart, pick: pickSession, launch: toStart, ref: toRef },
   });
 
