@@ -1356,7 +1356,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
             caretMenu={caretMenu}
             escapeClosesMenu commands={shipIt.commands} skillFilter={shipIt.filter}
             {...(!keepsDrafts || viaAssistant ? {} : mentions.field)} // New review, the tour and the Inbox assistant take none.
-            parts={COMPOSE_FIELD_PARTS} tags={tags.field}
+            parts={COMPOSE_FIELD_PARTS} tags={tags.field && { ...tags.field, plain: swarm.leftOut }}
             value={body}
             onChange={(value) => {
               setBody(value);

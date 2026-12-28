@@ -72,6 +72,8 @@ const draftOf = (body: string, over: Partial<DraftView> = {}): DraftView =>
 const inDialog = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector('dialog[data-compose]')?.querySelector<T>(selector) ?? null;
 const words = () => inDialog<HTMLTextAreaElement>('[data-compose-text] textarea')!;
 const offered = () => [...document.querySelectorAll<HTMLElement>('[data-tag-option]')].map((el) => el.dataset.tagOption);
+/** The agents' names drawn as chips in the words. */
+const chips = () => [...(inDialog('[data-compose-text]')?.querySelectorAll('.ib-tg-tok') ?? [])].map((el) => el.textContent);
 const inTo = () => inDialog('[data-compose-to]')?.getAttribute('aria-label') ?? '';
 
 async function until(check: () => boolean, what: string) {
@@ -161,9 +163,20 @@ test.skipIf(!hasDom)("the agent leaves To with its name; taken out in To's list 
   await until(() => !inTo().includes('Codex'), 'Codex out of To');
   await tag('Ask ', 'co', 'ses_codex');
   await until(() => inTo().includes('Codex'), 'Codex in To again');
+  expect(chips()).toEqual(['@Codex']);
   click(inDialog('[data-compose-to-several]'));
   click(document.querySelector('[data-compose-session="ses_codex"]'));
   await until(() => !inTo().includes('Codex'), 'Codex taken out');
+  // Its name is plain words now, and a chip again once the list puts it back.
+  expect(words().value).toContain('@Codex');
+  expect(chips()).toEqual([]);
+  click(inDialog('[data-compose-add-agent]'));
+  click(document.querySelector('[data-compose-session="ses_codex"]'));
+  await until(() => inTo().includes('Codex'), 'Codex put back');
+  expect(chips()).toEqual(['@Codex']);
+  click(inDialog('[data-compose-to-several]'));
+  click(document.querySelector('[data-compose-session="ses_codex"]'));
+  await until(() => !inTo().includes('Codex'), 'Codex taken out again');
   await type(`${words().value} about the refunds`);
   expect(inTo()).not.toContain('Codex');
   expect(await send()).not.toHaveProperty('tags');
