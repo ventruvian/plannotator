@@ -44,7 +44,7 @@ import { useLaunchChoice } from './useLaunchChoice';
 import { useStartsIn } from './useStartsIn';
 import { startInWithoutBoat } from './startIn';
 import { unpluggedDrive } from './homeFolders';
-import { THREAD_NAME_ATTACHED_NOTE, ThreadNameChip } from './ThreadNameChip';
+import { focusThreadName, THREAD_NAME_ATTACHED_NOTE, ThreadNameChip } from './ThreadNameChip';
 import { StartNameField, startNameField, startNameOf } from './StartName';
 import { holdStartName } from './heldStartNames';
 import { composeToName } from './toName';
@@ -114,7 +114,7 @@ import {
   projectWithAgent,
   type MachineLaunchProject,
 } from './model';
-import { takeHeldKeys } from '../keyHold'; import { useToastFloor } from '../toastFloor'; import { newUuid } from '../uuid';
+import { takeHeldKeys } from '../keyHold'; import { useToastFloor } from '../toastFloor'; import { useSendKey } from './sendKey';
 import { handoffKeys, pullHandoffAskLine, pullHandoffMessage, pullHandoffThreadName, pullLaunchAsk } from '../pulls/model';
 import { forgetUnsentReview, keepUnsentReview, localReviewAsk, localReviewMessage,localReviewName, reviewBoxPullAsk, walkthroughMessage, reviewDefaultTo, reviewLinkListed, reviewLinkStack, reviewPickInReview, reviewToWithChanges, reviewWorkHere, unsentReview, type ReviewBoxPull, type ReviewKind, type ReviewSummary } from './reviewBox';
 import { ReviewRows } from './ReviewRows';
@@ -588,8 +588,6 @@ export function ComposeDialog(props: ComposeDialogProps) {
     return () => window.removeEventListener('resize', measure);
   }, [tipUp, phone]);
 
-  // The idempotency key of one Send: new whenever what would be sent changes. A suggested thread name is the words' own, and settles after them: no change.
-  const sendKey = useRef(newUuid());
   const uploadIds = files.uploaded.map((u) => u.upload_id);
   // The chip's suggestion, worked out a moment after typing stops; the same name again changes nothing on screen.
   const { suggested, suggestNow, picks } = useSuggestedName((text) => shipIt.split(text).words, body, files.files, { mentions: request.draft?.mentions, tags: request.draft?.tags });
@@ -608,17 +606,16 @@ export function ComposeDialog(props: ComposeDialogProps) {
   // The threads its words mention, for the agent in To (none yet: the project the person is looking at).
   const mentions = useComposeMentions(draftId.current, draft, body, { machine: (start ? start.machine : targetOn) ?? null, project: target?.project ?? start?.project ?? current });
   const said = topicWords(body, mentions.standing); // The person's own words: a mentioned title names no skill.
-  // The agents its words name (`useComposeTags` below, once To's machines are known).
-  const [tagged, setTagged] = useState(() => tagsKey(request.draft?.tags));
-  useEffect(() => {
-    sendKey.current = newUuid();
-  }, [body, mentions.key, chosen, start?.agent, start?.project.id, start?.machine, threadName, uploadIds.join(','), boardChip && boardRequest, reviewKind, reviewChanges, boxPull?.id]);
+  // The agents its words name, and whom Send adds beside To and how (`useComposeTags` and `useSwarmPicks` below, once To's machines are known).
+  const [tagged, setTagged] = useState(() => tagsKey(request.draft?.tags)), [who, setWho] = useState('');
   const imeHold = useImeCancelHold();
 
   // Nothing written: no words, no files, no typed thread name. An empty compose is never kept as a draft.
   const empty = body.trim() === '' && files.files.length === 0 && threadName.trim() === '';
   const offersAssistant = !box && !card && !pulls && !transport && !co.on, viaAssistant = useAssistantTo(request.draft?.to) && offersAssistant; // A plain New message only: others' Sends carry more.
-  const dirty = isDirty({ body, session: viaAssistant ? ASSISTANT_DRAFT_TO.session : chosen, files: uploadIds, threadName, board: boardRequest, startIn: startsIn.kept, coordinator: co.kept, mentions: mentions.key, tags: tagged }, draftSnapshot(draft), draft !== null) || files.uploading;
+  const changed = isDirty({ body, session: viaAssistant ? ASSISTANT_DRAFT_TO.session : chosen, files: uploadIds, threadName, board: boardRequest, startIn: startsIn.kept, coordinator: co.kept, mentions: mentions.key, tags: tagged }, draftSnapshot(draft), draft !== null);
+  const sendKey = useSendKey(draft, (viaAssistant ? ASSISTANT_DRAFT_TO.host : start ? ['new', start.machine ?? '', start.agent, start.project.id].join(' ') : (chosen ?? '')) + who, [body, mentions.key, threadName, uploadIds.join(','), boardChip && boardRequest, reviewKind, reviewChanges, boxPull?.id], changed);
+  const dirty = changed || files.uploading || sendKey.unkept;
   // A draft from the first key: saved after a pause in typing, and as the page hides or goes (composeAutosave.ts).
   const autosave = useComposeAutosave({ id: draftId.current, opened: request.draft?.updated_at ?? null, fresh: !request.draft, keeps: keepsDrafts, unsaved: dirty, empty, ready: !files.uploading && busy === null && !conflict && body.length <= INBOX_DRAFT_BODY_MAX, written: [body, mentions.key, tagged, threadName, uploadIds.join(','), viaAssistant ? ASSISTANT_DRAFT_TO.host : (chosen ?? ''), boardRequest, startsIn.kept ?? '', co.kept].join('\u0000'), input: (base) => draftInput(base), onDraft: (held) => (setDraft(held), setError((said) => (said === saveError.current ? null : said))) });
   const projectName = current?.name ?? null;
@@ -755,7 +752,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       // The person's own words, never the mentioned threads' titles: a skill is what the person named.
       const skills = transport ? null : await inboxSkillsBlock([box ? words : shipIt.split(said, !viaAssistant).words], INBOX_MESSAGE_SKILL_AUDIENCE);
       // To the Inbox assistant: these words, files and key go to it, which places them; the server drops the draft once it holds them.
-      if (viaAssistant) return void (await assistantSend({ body: skills ? withSkillsBlock(words, skills) : words, uploads: uploadIds, idempotency_key: sendKey.current, ...(draft ? { draft_id: draft.id } : {}), ...(current?.id ? { project_id: current.id } : {}) }), props.onClose());
+      if (viaAssistant) return void (await assistantSend({ body: skills ? withSkillsBlock(words, skills) : words, uploads: uploadIds, idempotency_key: sendKey.key, ...(draft ? { draft_id: draft.id } : {}), ...(current?.id ? { project_id: current.id } : {}) }), props.onClose());
       const machine = start ? start.machine : targetOn;
       const input: StartThreadInput = {
         ...(co.on ? { coordinator: { ...(choices ? { welcome: choices } : {}), looks_after: co.sent.coordinatorScope, linked: co.sent.coordinatorLinked } } : {}),
@@ -771,7 +768,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
             }
           : { host: target!.host, session: target!.session },
         body: skills ? withSkillsBlock(words, skills) : words,
-        idempotency_key: sendKey.current,
+        idempotency_key: sendKey.key,
         ...(linkOnly ? { review: { kind: 'link' as const, url: linkOnly.pull.url, title: linkOnly.pull.title, mine: linkOnly.pull.mine, ask: box?.ask === 'picture_it' ? ('picture_it' as const) : body.trim() ? ('custom' as const) : ('guide' as const) } } : {}),
         ...(box && reviewKind === 'walkthrough' ? { review: { kind: 'walkthrough' as const } } : {}),
         ...(box && reviewKind === 'local' ? { review: { kind: 'local' as const, changes: reviewChanges, branch: where.branchOf(reviewWork.branch), base: reviewWork.base, ...(where.where?.folder ? { folder: where.where.folder } : {}), ask: localReviewAsk({ ask: box.ask, words: body, feedback: reviewWork.comments?.feedback }) } } : {}),
@@ -827,7 +824,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
         // Checked before anything is written: nothing was sent, and the error names the agent that is gone. The re-read
         // strikes the folder through, or drops the agent's row. The next press has its own key: a linked computer's
         // outbox answers this one with the refusal for good (inbox-outbox.ts).
-        sendKey.current = newUuid();
+        sendKey.refused();
         void load();
         setError(older ?? cause.message);
       } else if (cause instanceof InboxApiError && cause.code === 'trust_warning_changed') {
@@ -844,7 +841,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       } else if (cause instanceof InboxApiError && cause.code === 'project_unresolved') {
         // git did not answer in time (#1919): the server's words are for an agent; the person presses Send again.
         setError('Could not tell which project that session works in: git did not answer in time. Nothing was sent; press Send again.');
-      } else setError(cause instanceof InboxApiError ? (startsIn.refused(cause.code), cause.message) : 'The message was not sent. Send again to retry.');
+      } else setError(cause instanceof InboxApiError ? (startsIn.refused(cause.code), cause.message) : (sendKey.noAnswer(), 'The message was not sent. Send again to retry.'));
     } finally {
       setBusy(null);
     }
@@ -870,7 +867,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     setError(null);
     try {
       const machine = machineOf(holder.threadId);
-      props.onJoined?.(await replyToHolder(holder, { sendKey: sendKey.current, words: said, sent: mentions.words(body.trim(), { machine }), uploads: uploadIds, tags: swarm.tagsFor(machine, holder.author.session), draftId: draft?.id ?? null }));
+      props.onJoined?.(await replyToHolder(holder, { sendKey: sendKey.key, words: said, sent: mentions.words(body.trim(), { machine }), uploads: uploadIds, tags: swarm.tagsFor(machine, holder.author.session), draftId: draft?.id ?? null }));
     } catch (cause) {
       setError(cause instanceof InboxApiError ? cause.message : 'The message was not sent. Send again to retry.');
     } finally {
@@ -886,7 +883,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     // A long paste keeps where it goes back in the words, so a reopened draft still offers Put back.
     const pasted = new Map(files.pastedDraft(body).map((file) => [file.upload_id, file]));
     const draftFiles = uploadIds.map((id) => pasted.get(id) ?? id);
-    return { body, mentions: mentions.standing, tags: tags.save(body), to, ...place, files: draftFiles, base, thread_name: threadName, ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}), ...co.draft, ...(choices ? { coordinator_welcome: choices } : {}), ...startsIn.draft };
+    return { body, mentions: mentions.standing, tags: tags.save(body), to, ...place, files: draftFiles, base, thread_name: threadName, ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}), ...co.draft, ...(choices ? { coordinator_welcome: choices } : {}), ...startsIn.draft, send: sendKey.send };
   };
   const save = async (base?: string | null): Promise<DraftView | null> => {
     if (empty) return null;
@@ -1254,7 +1251,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const kept = tags.save(body);
   picks.current = { mentions: [...mentions.standing], tags: kept }; beside.current = swarm.beside;
   useEffect(() => setTagged(tagsKey(kept)), [tagsKey(kept)]);
-  useEffect(() => void (sendKey.current = newUuid()), [swarm.who]); // Other agents, or the same ones asked instead of added, are another message.
+  useEffect(() => setWho(swarm.who), [swarm.who]);
 
   const reviewRows = box && (
     <ReviewRows
@@ -1628,7 +1625,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
         />
       )}
       {!first.asking && (<>
-      {/* To the Inbox assistant: it, not a name typed here, picks the thread, so no Thread row. */ !viaAssistant && <div className="ib-cp-thread" data-compose-thread-row="">
+      {/* To the Inbox assistant: it, not a name typed here, picks the thread, so no Thread row. */ !viaAssistant && <div className="ib-cp-thread" onMouseDown={focusThreadName} data-compose-thread-row="">
         <span className="ib-cp-tol">Thread</span>
         <ThreadNameChip
           state={nameState}

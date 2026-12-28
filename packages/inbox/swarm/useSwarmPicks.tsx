@@ -229,9 +229,9 @@ export function useSwarmPicks(input: {
     ...(tags.length > 0 ? { tags } : {}),
     ...(anchor && input.first && tagged.has(input.first.session) ? { recipient_tag: asInWords({ host: input.first.target.host, session: input.first.session, label: '' }, tagged) } : {}),
   };
-  /** Whom it adds and how, as one string in any order: another one is another message. As it was while a read misses To's agent. */
+  /** Whom it adds beside To, and how, for the Send's key (compose/sendKey.ts): by session id, in any order. As it was while a read misses To's agent. */
   const who = useRef('');
-  if (anchor) who.current = tags.map((tag) => `${tag.session} ${tag.mode ?? ''}`).sort().join('\n');
+  if (anchor) who.current = tags.length > 0 ? ['', mode, ...tags.map((tag) => tag.session).sort()].join(' ') : '';
   const chosen = new Set([...others, ...(instead ? [instead] : [])]);
   /** The reply box's line, for the agents named that are not in To by hand. */
   const note: NonNullable<FieldTags['note']> = ({ id, tagged: options, focusField }) =>

@@ -4013,6 +4013,9 @@
         "start_place": {
           "$ref": "#/$defs/InboxDraftStartPlace"
         },
+        "send": {
+          "$ref": "#/$defs/InboxDraftSend"
+        },
         "v": {
           "type": "number",
           "const": 1
@@ -4030,6 +4033,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/InboxReplyMention"
+          }
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InboxReplyDraftTag"
           }
         }
       },
@@ -4113,6 +4122,23 @@
       "required": [
         "at",
         "preview"
+      ],
+      "additionalProperties": true,
+      "x-source": "packages/core/inbox-types.ts"
+    },
+    "InboxDraftSend": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "to"
       ],
       "additionalProperties": true,
       "x-source": "packages/core/inbox-types.ts"
@@ -8616,12 +8642,6 @@
         "quote": {
           "$ref": "#/$defs/InboxReplyQuote"
         },
-        "tags": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/InboxReplyDraftTag"
-          }
-        },
         "v": {
           "type": "number",
           "const": 1
@@ -8639,6 +8659,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/InboxReplyMention"
+          }
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InboxReplyDraftTag"
           }
         }
       },
