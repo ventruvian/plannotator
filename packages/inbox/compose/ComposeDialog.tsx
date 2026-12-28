@@ -831,7 +831,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
           ...(start?.clone ? { first: `clones ${start.clone.slug}` } : start?.create ? { first: `makes ${start.project.name}` } : {}),
           draftId: draft?.id ?? null,
           files: uploadIds,
-          words: { body, ...(mentions.standing.length ? { mentions: [...mentions.standing] } : {}), tags: tags.save(body, swarm.plain), ...(threadName ? { thread_name: threadName } : {}), ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}) },
+          words: { body, ...(mentions.standing.length ? { mentions: [...mentions.standing] } : {}), tags: tags.save(body), ...(threadName ? { thread_name: threadName } : {}), ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}) },
         }));
       } else if (cause instanceof InboxApiError && ['session_not_live', 'tag_needs_update', 'folder_missing', 'agent_unavailable'].includes(cause.code)) {
         // Checked before anything is written: nothing was sent, and the words say which agent is gone, To's or one the
@@ -906,7 +906,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     const draftFiles = uploadIds.map((id) => pasted.get(id) ?? id);
     // A folder that is no project yet (Another folder…, Create a folder) is kept as the pick itself, so it comes back (D8).
     const kept = target ? null : keptStart(start);
-    return { body, mentions: mentions.standing, tags: tags.save(body, swarm.plain), to, project, files: draftFiles, base, thread_name: threadName, ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}), ...co.draft, ...(choices ? { coordinator_welcome: choices } : {}), ...(kept ? { start: kept } : {}), ...startsIn.draft };
+    return { body, mentions: mentions.standing, tags: tags.save(body), to, project, files: draftFiles, base, thread_name: threadName, ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}), ...co.draft, ...(choices ? { coordinator_welcome: choices } : {}), ...(kept ? { start: kept } : {}), ...startsIn.draft };
   };
   const save = async (base?: string | null): Promise<DraftView | null> => {
     if (empty) return null;
@@ -1213,7 +1213,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
 
   const toStart = startLaunch && canStart && startLaunch.projects.length > 0 ? { launch: startLaunch, current: start && !start.scratch ? { id: start.project.id, root: start.project.root } : current } : null;
   const pickStart = (picked: ComposeStart) => {
-    if (instead) swarm.settle(null);
+    swarm.replaced(null);
     setToFilled(false);
     // To offers every machine's agents: one the caption's machine doesn't have starts on a machine that has it.
     const lacks = grouped && !blockOf((picked.project as MachineLaunchProject).machine ?? null)?.agents.some((a) => a.agent === picked.agent);
@@ -1227,7 +1227,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     textRef.current?.focus();
   };
   const pickSession = (picked: ComposeTarget) => {
-    if (instead) swarm.settle(picked.session);
+    swarm.replaced(picked.session);
     setToFilled(false);
     setChosen(picked.session);
     setStartPick(null);
@@ -1250,9 +1250,9 @@ export function ComposeDialog(props: ComposeDialogProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [otherMachines, there.machines, there.reads, linkedSessions, selfView?.name, home, groups, toStart?.launch, model?.launch, lastSent]);
   const toOpensOn = targetOn ?? start?.machine ?? HERE;
-  const swarmOn = useSwarmSwitch(), beside = useRef<ComposeTarget[]>([]);
+  const swarmOn = useSwarmSwitch(), beside = useRef<string[]>([]);
   // `@` in the words: until the running agents are read, it is plain text.
-  const tags = useComposeTags({ on: !transport && !box && !co.on && !viaAssistant && !!model, kept: request.draft?.tags, words: body, machines: toMachines, selfId: selfView?.id ?? null, to: instead ? ownChosen : (target?.session ?? null), toOpen: !target && !start && !(chosen && there.machines.some((m) => !m.self && m.state === 'online' && !there.reads.has(m.id))), pickTo: (to) => (to ? pickSession(to) : setChosen(null)), beside: () => beside.current, instead, endInstead: () => setInstead(null) });
+  const tags = useComposeTags({ on: !transport && !box && !co.on && !viaAssistant && !!model, kept: request.draft?.tags, words: body, machines: toMachines, selfId: selfView?.id ?? null, to: target?.session ?? null, toOpen: !target && !start && !(chosen && there.machines.some((m) => !m.self && m.state === 'online' && !there.reads.has(m.id))), pickTo: (to) => (setStartPick(null), setChosen(to)), beside: () => beside.current, instead, endInstead: () => setInstead(null) });
   const swarm = useSwarmPicks({
     nameOf,
     on: !transport && !box, swarm: swarmOn, held: co.on, // Coordinator ticked: no other agents here; the picks come back unticked.
@@ -1267,11 +1267,11 @@ export function ComposeDialog(props: ComposeDialogProps) {
     after: afterPicker,
     words: said, // Never a mentioned title's: it can hold `/swarm`.
     setWords: (change) => setBody((was) => aroundMentions(was, mentions.standing, change)),
-    tagged: tags.names, instead: { session: instead, own: ownChosen, set: setInstead },
+    tagged: tags.names, instead: { session: instead, set: setInstead },
     to: { selected: toSelected, start: pickStart, pick: pickSession, launch: toStart, ref: toRef },
   });
 
-  const kept = tags.save(body, swarm.plain);
+  const kept = tags.save(body);
   picks.current = { mentions: [...mentions.standing], tags: kept }; beside.current = swarm.beside;
   useEffect(() => setTagged(tagsKey(kept)), [tagsKey(kept)]);
   // Other agents, or the same ones asked instead of added, are another message: its own key. Not one more thing known of them.
@@ -1364,7 +1364,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
             caretMenu={caretMenu}
             escapeClosesMenu commands={shipIt.commands} skillFilter={shipIt.filter}
             {...(!keepsDrafts || viaAssistant ? {} : mentions.field)} // New review, the tour and the Inbox assistant take none.
-            parts={COMPOSE_FIELD_PARTS} tags={tags.field && { ...tags.field, plain: swarm.plain, note: swarm.note }}
+            parts={COMPOSE_FIELD_PARTS} tags={tags.field && { ...tags.field, note: swarm.note }}
             value={body}
             onChange={(value) => {
               setBody(value);

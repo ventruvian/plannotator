@@ -16,7 +16,6 @@ import { hasMachineMark } from '../inboxUrl';
 import { tagOptions, type TagOption } from '../tags';
 import { draftTagsOf, NO_NAMES, useDraftTagsBack, useNamesInWords, type NamesInWords } from '../thread/namesInWords';
 import { namedTagOptions } from '../thread/useThreadSessions';
-import type { ComposeTarget } from './model';
 import { agentsPickable, findToSession, type ToMachine } from './toMachines';
 
 /** The agents running now that a tag reaches, in To's order, as `@` offers them. */
@@ -81,13 +80,13 @@ export function useComposeTags(input: {
   words: string;
   machines: readonly ToMachine[];
   selfId: string | null;
-  /** The running agent the person has in To, under an `instead` too, and whether nobody is there, so a pick is To. */
+  /** The running agent in To, and whether nobody is there, so a pick is To. */
   to: string | null;
   toOpen: boolean;
   /** Null: nobody. */
-  pickTo: (target: ComposeTarget | null) => void;
-  /** The other agents that get the message, those in To first, an `instead` left aside (swarm/useSwarmPicks.tsx `beside`). */
-  beside: () => readonly ComposeTarget[];
+  pickTo: (session: string | null) => void;
+  /** The other agents that get the message, those in To first (swarm/useSwarmPicks.tsx `beside`). */
+  beside: () => readonly string[];
   /** The agent "Send to X instead" has in To's place, and the end of it. */
   instead: string | null;
   endInstead: () => void;
@@ -115,28 +114,26 @@ export function useComposeTags(input: {
     const picked = next.filter((id) => !had.includes(id) && (!back?.restoreLabels.has(id) || returned.has(id)));
     for (const id of next) returned.add(id);
     // As a reply's Hand off, "Send to X instead" is for the one agent named: its name gone or another picked, it ends.
-    const stands = instead !== null && next.includes(instead) && next.every((id) => had.includes(id));
-    if (instead !== null && !stands) endInstead();
+    if (instead !== null && !(next.includes(instead) && next.every((id) => had.includes(id)))) endInstead();
     const ours = to !== null && to === filled.current;
     if (ours ? next.includes(to) : !toOpen) return;
     // To's own left with its name: the next one that gets the message takes its place, not one whose name went too.
     if (ours) {
-      const found = (stands ? findToSession(machines, instead)?.target : beside().find((t) => next.includes(t.session) || !had.includes(t.session))) ?? null;
-      filled.current = found && next.includes(found.session) ? found.session : null;
+      const found = beside().find((id) => next.includes(id) || !had.includes(id)) ?? null;
+      filled.current = found && next.includes(found) ? found : null;
       return pickTo(found);
     }
     // Into an empty To only an agent picked now: a reopened draft whose agent ended leaves To for the person to fill.
-    const found = picked.flatMap((id) => findToSession(machines, id) ?? [])[0]?.target;
-    filled.current = found?.session ?? null;
+    const found = picked.find((id) => findToSession(machines, id));
+    filled.current = found ?? null;
     if (found) pickTo(found);
   }, []);
   const field = useMemo<FieldTags | undefined>(() => (on ? { options, onChange, ...back } : undefined), [on, options, onChange, back]);
   /** The draft's own the field never had: their agent ended, or its computer has not answered. After that the field says. */
   const waiting = JSON.stringify(standingReplyDraftTags(input.words, kept.filter((tag) => !returned.has(tag.session))));
   const names = useMemo<NamesInWords>(() => (waiting === '[]' ? named : new Map([...named, ...(JSON.parse(waiting) as InboxReplyDraftTag[]).map(({ session, label }) => [session, label] as const)])), [named, waiting]);
-  /** The tags a draft of `body` keeps: those standing in the words, less the ones that get nothing (`plain`). */
-  const save = (body: string, plain: ReadonlySet<string>): InboxReplyDraftTag[] =>
-    standingReplyDraftTags(body, draftTagsOf(names).filter((tag) => !plain.has(tag.session)));
+  /** The tags a draft of `body` keeps: those standing in the words. */
+  const save = (body: string): InboxReplyDraftTag[] => standingReplyDraftTags(body, draftTagsOf(names));
   /** Another window's draft taken over: its agents, in a field drawn anew (`key`). */
   const adopt = (tags: readonly InboxReplyDraftTag[] | undefined) => {
     setDrawn((n) => n + 1);

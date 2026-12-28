@@ -2,9 +2,9 @@
  * `@` in New message (compose/useComposeTags.ts and swarm/useSwarmPicks.tsx in the real ComposeDialog, over a mocked
  * fetch): the same choices as in a reply. What this catches: a named agent that gets nothing, or more than the line
  * under the words says (asked but added, sent to but the former To written to as well); a choice that can't be taken
- * back, or that outlives its name or a To changed by hand; a pick that turns Swarm on, or needs it; an agent back in
- * To after the person took it out there; a retry whose changed choice the Inbox would answer with the first Send; and
- * a reopened draft that lost the agent its words name.
+ * back, or that outlives its name; a press in To that changes nothing; a pick that turns Swarm on, or needs it; a retry
+ * whose changed choice the Inbox would answer with the first Send; and a reopened draft that lost the agent its words
+ * name.
  *
  * DOM-gated: runs under DOM_TESTS=1 (happy-dom), from tests/dom-test-list.txt. Fetch is mocked: no server.
  */
@@ -158,6 +158,9 @@ async function tag(lead: string, query: string, session: string) {
   });
 }
 
+/** The words the line says, its links left out. */
+const says = () => inDialog('[data-tag-mode-words]')?.textContent ?? null;
+
 /** One of To's buttons pressed, then that agent in its list. */
 async function choose(button: string, session: string) {
   click(inDialog(button));
@@ -221,6 +224,12 @@ test.skipIf(!hasDom).each([['on', true], ['off', false]])('Swarm %s: Add instead
   instead('ask');
   expect(line()).toBe('ask');
   expect(inTo()).not.toContain('Codex');
+  // The choice goes with the names it was for: the next one named is asked.
+  instead('add');
+  await type('Split this with ');
+  await until(() => line() === null, 'nobody named');
+  await tag('Split this with ', 'co', 'ses_codex');
+  await until(() => line() === 'ask', 'asked, not added');
   instead('add');
   // One choice for all of them.
   await tag(words().value, 'pi', 'ses_pi');
@@ -284,12 +293,11 @@ test.skipIf(!hasDom)('Send to it instead ends with the name, with a second name,
   await over();
   await choose('[data-compose-to]', 'ses_pi');
   await until(() => inTo().includes('Pi'), 'Pi in To');
-  // Taken out of To there: it gets nothing, and its name is plain words.
-  expect(line()).toBeNull();
-  expect(chips()).toEqual([]);
+  // Its name stands: it is asked.
+  expect(says()).toBe('Asks Codex');
   const body = await send();
   expect(body.to).toMatchObject({ session: 'ses_pi' });
-  expect(body).not.toHaveProperty('tags');
+  expect(body.tags).toEqual([CODEX]);
 });
 
 test.skipIf(!hasDom)('while the badge is on, a named agent is one of the swarm: no choice, and it is added', async () => {
@@ -327,6 +335,13 @@ test.skipIf(!hasDom)('with nobody in To the first agent named is To, and leaves 
   await until(() => inTo().includes('Pi'), 'Pi in To again');
   await tag(words().value, 'co', 'ses_codex');
   await until(() => line() === 'ask', 'the line');
+  // Both names gone at once: nobody is To, not the one just taken out of the words.
+  await type('');
+  await until(() => !inTo().includes('Pi'), 'Pi out of To');
+  expect(inTo()).not.toContain('Codex');
+  await tag('', 'pi', 'ses_pi');
+  await tag(words().value, 'co', 'ses_codex');
+  await until(() => line() === 'ask', 'the line');
   // Its name gone, the one still named is To: never a message to nobody.
   await type('@Codex look at the refunds');
   await until(() => inTo().includes('Codex'), 'Codex in To');
@@ -335,34 +350,113 @@ test.skipIf(!hasDom)('with nobody in To the first agent named is To, and leaves 
   expect(body).not.toHaveProperty('tags');
 });
 
-test.skipIf(!hasDom).each([['on', true], ['off', false]])("Swarm %s: taken out in To's list, an added agent gets nothing while its name stands", async (_, swarm) => {
+const SURFACES = [
+  ['a computer', 'on', false, true],
+  ['a computer', 'off', false, false],
+  ['a phone', 'on', true, true],
+  ['a phone', 'off', true, false],
+] as const;
+/** That agent's row in the list To's one button for several opens. */
+async function flipInTo(session: string, phone: boolean) {
+  await choose(phone ? '[data-compose-to]' : '[data-compose-to-several]', session);
+  // A phone's sheet stays open while Swarm is on: closed as the person does, a press outside it.
+  const scrim = document.querySelector('[data-sheet-scrim]');
+  if (scrim) click(scrim);
+  await until(() => !document.querySelector('[data-compose-to-sheet][data-shown]'), 'the sheet closed');
+}
+const PI = { host: 'pi', session: 'ses_pi', label: 'Pi' };
+
+test.skipIf(!hasDom).each(SURFACES)("%s, Swarm %s: an added agent taken out in To's list is asked again, and so are the others named", async (_, __, phone, swarm) => {
   adoptSwarmOn(swarm);
-  await open({ session: 'ses_claude' });
+  await open({ session: 'ses_claude' }, phone);
   await tag('Ask ', 'co', 'ses_codex');
   await until(() => line() === 'ask', 'the line');
   instead('add');
-  await choose('[data-compose-to-several]', 'ses_codex');
-  await until(() => !inTo().includes('Codex'), 'Codex taken out');
-  expect(words().value).toContain('@Codex');
-  expect(chips()).toEqual([]);
-  expect(line()).toBeNull();
-  await type(`${words().value} about the refunds`);
-  // The choice went with it: the next one named is asked.
+  expect(inTo()).toContain('Claude Code in ledger and Codex in ledger');
+  await flipInTo('ses_codex', phone);
+  await until(() => line() === 'ask', 'Codex asked');
+  expect(inTo()).not.toContain('Codex');
+  expect(chips()).toEqual(['@Codex']);
+  expect(offers()).toEqual(['add', 'handoff']);
   await tag(`${words().value} `, 'pi', 'ses_pi');
-  await until(() => line() === 'ask', 'the line');
-  expect((await send()).tags).toEqual([{ host: 'pi', session: 'ses_pi', label: 'Pi' }]);
+  instead('add');
+  expect(inTo()).toContain('Codex');
+  await flipInTo('ses_pi', phone);
+  await until(() => line() === 'ask', 'both asked');
+  expect(says()).toBe('Asks Codex and Pi');
+  expect(inTo()).not.toContain('Codex');
+  expect((await send()).tags).toEqual([CODEX, PI]);
 });
 
-test.skipIf(!hasDom)("a phone: Add instead puts the named agent in To, and a tap on its row takes it out, its name plain words", async () => {
-  await open({ session: 'ses_claude' }, true);
-  await tag('Split this with ', 'co', 'ses_codex');
+test.skipIf(!hasDom).each([['a computer', false], ['a phone', true]])('%s, the badge on: a named agent taken out in To is asked, and Add instead makes it a member again', async (_, phone) => {
+  adoptSwarmOn(true);
+  await open({ session: 'ses_claude' }, phone);
+  await tag('/swarm Split this with ', 'co', 'ses_codex');
+  await tag(`${words().value} and `, 'pi', 'ses_pi');
+  await until(() => inTo().includes('Pi'), 'both members');
+  expect(line()).toBeNull();
+  await flipInTo('ses_codex', phone);
   await until(() => line() === 'ask', 'the line');
+  expect(says()).toBe('Asks Codex and Pi');
+  expect(inTo()).not.toMatch(/Codex|Pi/);
   instead('add');
-  expect(inTo()).toContain('Claude Code in ledger and Codex in ledger');
-  await choose('[data-compose-to]', 'ses_codex');
-  await until(() => !inTo().includes('Codex'), 'Codex taken out');
-  expect(chips()).toEqual([]);
-  expect(await send()).not.toHaveProperty('tags');
+  expect(line()).toBeNull();
+  expect(inTo()).toContain('Codex');
+  await flipInTo('ses_pi', phone);
+  await until(() => line() === 'ask', 'the line again');
+  expect((await send()).tags).toEqual([CODEX, PI]);
+});
+
+test.skipIf(!hasDom)('the badge on, one agent named and taken out: Send to it instead sends to it alone, and Ask instead takes that back', async () => {
+  adoptSwarmOn(true);
+  await open({ session: 'ses_claude' });
+  await tag('/swarm Over to ', 'co', 'ses_codex');
+  await until(() => inTo().includes('Codex'), 'a member');
+  await flipInTo('ses_codex', false);
+  await until(() => line() === 'ask', 'the line');
+  instead('handoff');
+  expect(line()).toBe('handoff');
+  expect(inTo()).not.toContain('Claude Code');
+  instead('ask');
+  expect(line()).toBe('ask');
+  expect(inTo()).not.toContain('Codex');
+  instead('handoff');
+  // A second name ends it, and both are asked: neither is back in To unasked for.
+  const one = words().value;
+  await tag(`${one} or `, 'pi', 'ses_pi');
+  await until(() => says() === 'Asks Codex and Pi', 'both asked');
+  expect(inTo()).toContain('Claude Code');
+  await type(one);
+  await until(() => offers().includes('handoff'), 'one named');
+  instead('handoff');
+  const body = await send();
+  expect(body.to).toMatchObject({ session: 'ses_codex' });
+  expect(body).not.toHaveProperty('tags');
+});
+
+test.skipIf(!hasDom)('an agent added with + and named, taken out in To, is asked; one not named is gone', async () => {
+  adoptSwarmOn(true);
+  await open({ session: 'ses_claude' });
+  await choose('[data-compose-add-agent]', 'ses_pi');
+  await choose('[data-compose-add-agent]', 'ses_codex');
+  await until(() => inTo().includes('Codex'), 'both added');
+  await tag('Ask ', 'co', 'ses_codex');
+  expect(line()).toBeNull();
+  await flipInTo('ses_codex', false);
+  await until(() => line() === 'ask', 'the line');
+  await flipInTo('ses_pi', false);
+  await until(() => !inTo().includes('Pi'), 'Pi out');
+  expect((await send()).tags).toEqual([CODEX]);
+});
+
+test.skipIf(!hasDom)("Send to it instead is offered only for the one agent named, To's own counted", async () => {
+  await open({ session: 'ses_claude' });
+  await tag('Over to ', 'co', 'ses_codex');
+  await until(() => offers().includes('handoff'), 'the offer');
+  await tag(`${words().value} from `, 'cl', 'ses_claude');
+  await until(() => chips().length === 2, 'both named');
+  expect(says()).toBe('Asks Codex');
+  expect(offers()).toEqual(['add']);
 });
 
 test.skipIf(!hasDom)("Swarm off: another agent picked in To's list of several takes To's place, as in To's own list", async () => {
@@ -377,19 +471,19 @@ test.skipIf(!hasDom)("Swarm off: another agent picked in To's list of several ta
   expect(body.tags).toEqual([{ ...CODEX, mode: 'add' }]);
 });
 
-test.skipIf(!hasDom)("To's list wins over the names in the words", async () => {
-  await open();
+test.skipIf(!hasDom).each(SURFACES)("%s, Swarm %s: another agent chosen in To: the one whose name had filled To is asked", async (_, __, phone, swarm) => {
+  adoptSwarmOn(swarm);
+  await open({}, phone);
   await tag('', 'pi', 'ses_pi');
   await until(() => inTo().includes('Pi'), 'Pi in To');
-  // Another agent chosen in Pi's place: Pi is out, though its name stands.
   await choose('[data-compose-to]', 'ses_claude');
   await until(() => inTo().includes('Claude Code'), 'Claude Code in To');
-  expect(line()).toBeNull();
-  expect(chips()).toEqual([]);
+  expect(says()).toBe('Asks Pi');
+  expect(inTo()).not.toContain('Pi');
   // Pi chosen by hand stays, whatever the words name next.
   await choose('[data-compose-to]', 'ses_pi');
   await until(() => inTo().includes('Pi'), 'Pi in To by hand');
-  expect(chips()).toEqual(['@Pi']);
+  expect(line()).toBeNull();
   await tag('Ask ', 'co', 'ses_codex');
   await until(() => line() === 'ask', 'the line');
   const body = await send();
@@ -397,23 +491,51 @@ test.skipIf(!hasDom)("To's list wins over the names in the words", async () => {
   expect(body.tags).toEqual([CODEX]);
 });
 
-test.skipIf(!hasDom)('the name that filled To gone, an agent added with + is To, never one taken out', async () => {
+test.skipIf(!hasDom).each([['another agent', '[data-compose-session="ses_claude"]'], ['a new session', '[data-compose-start="claude-code"]']])('the badge on: a named agent whose place in To %s takes is asked, not a member beside it', async (_, row) => {
   adoptSwarmOn(true);
+  canStart = true;
+  await open({ draft: draftOf('', { to: null, project: null }) });
+  await tag('/swarm ', 'pi', 'ses_pi');
+  await until(() => inTo().includes('Pi'), 'Pi in To');
+  click(inDialog('[data-compose-to]'));
+  await until(() => document.querySelector(row) !== null, "the row in To's list");
+  click(document.querySelector(row));
+  await until(() => says() === 'Asks Pi', 'Pi asked');
+  expect(inDialog('[data-compose-to-several]')).toBeNull();
+});
+
+test.skipIf(!hasDom)("To's first of several taken out while its name stands: the next one is To, and it is asked", async () => {
+  await open();
+  await tag('', 'pi', 'ses_pi');
+  await until(() => inTo().includes('Pi'), 'Pi in To');
+  await tag('@Pi and ', 'co', 'ses_codex');
+  await until(() => line() === 'ask', 'the line');
+  expect(offers()).toEqual(['add']);
+  instead('add');
+  await flipInTo('ses_pi', false);
+  await until(() => says() === 'Asks Pi', 'Pi asked');
+  const body = await send();
+  expect(body.to).toMatchObject({ session: 'ses_codex' });
+  expect(body.tags).toEqual([PI]);
+});
+
+test.skipIf(!hasDom)('the name that filled To gone, an agent added with + is To, and the others stay as they were', async () => {
+  adoptSwarmOn(true);
+  running = [...running, live('ses_more', 'opencode', 'Porter')];
   await open();
   await tag('', 'pi', 'ses_pi');
   await until(() => inTo().includes('Pi'), 'Pi in To');
   await tag('@Pi and ', 'co', 'ses_codex');
   await until(() => line() === 'ask', 'the line');
   instead('add');
-  await choose('[data-compose-to-several]', 'ses_codex');
-  await until(() => !inTo().includes('Codex'), 'Codex taken out');
   await choose('[data-compose-add-agent]', 'ses_claude');
-  await until(() => inTo().includes('Claude Code'), 'Claude Code added');
+  await choose('[data-compose-add-agent]', 'ses_more');
+  await until(() => inTo().includes('Porter'), 'both added');
   await type('and @Codex look at the refunds');
   await until(() => !inTo().includes('Pi'), 'Pi out of To');
   const body = await send();
   expect(body.to).toMatchObject({ session: 'ses_claude' });
-  expect(body).not.toHaveProperty('tags');
+  expect(body.tags).toEqual([{ host: 'opencode', session: 'ses_more' }, { ...CODEX, mode: 'add' }]);
 });
 
 test.skipIf(!hasDom)('an agent that ends before Send is still sent to; a retry keeps its key, and one with another choice gets its own', async () => {
@@ -445,6 +567,18 @@ test.skipIf(!hasDom)('a reopened draft asks the agents its words name, by the na
   await type('Ask @Codex about the refunds today');
   await until(() => posts.some((p) => p.path.includes('/drafts/')), 'the save');
   expect(posts.find((p) => p.path.includes('/drafts/'))!.body.tags).toEqual([{ session: 'ses_codex', label: 'Codex' }]);
+  expect((await send()).tags).toEqual([CODEX]);
+});
+
+test.skipIf(!hasDom)('a reopened draft: an agent taken out in To is asked, and the draft keeps naming it', async () => {
+  await open({ draft: draftOf('Ask @Codex about the refunds', { tags: [{ session: 'ses_codex', label: 'Codex' }] }) });
+  await until(() => line() === 'ask', 'the line');
+  instead('add');
+  await flipInTo('ses_codex', false);
+  await until(() => line() === 'ask', 'Codex asked');
+  await type('Ask @Codex about the refunds today');
+  await until(() => posts.some((p) => p.path.includes('/drafts/')), 'the save');
+  expect(posts.findLast((p) => p.path.includes('/drafts/'))!.body.tags).toEqual([{ session: 'ses_codex', label: 'Codex' }]);
   expect((await send()).tags).toEqual([CODEX]);
 });
 
@@ -512,20 +646,16 @@ test.skipIf(!hasDom)('an agent taken out of a reopened draft stays out when anot
   expect((await send()).tags).toEqual([{ host: 'pi', session: 'ses_pi', label: expect.stringMatching(/^Codex/) }]);
 });
 
-test.skipIf(!hasDom)('Send to it instead is for the agent the line names, not one that ended', async () => {
+test.skipIf(!hasDom)('Send to it instead is not offered while the name of one that ended stands: that one would get nothing unsaid', async () => {
   await open({ session: 'ses_claude' });
   await tag('Over to ', 'co', 'ses_codex');
   await tag(`${words().value} or `, 'pi', 'ses_pi');
   await until(() => line() === 'ask', 'the line');
   running = running.filter((s) => s.session !== 'ses_codex');
   await readAgain();
-  await until(() => offers().includes('handoff'), 'one agent on the line');
-  instead('handoff');
-  await until(() => inTo().includes('Pi'), 'Pi in To');
-  const body = await send();
-  expect(body.to).toMatchObject({ session: 'ses_pi' });
-  // The one that ended is named still: the Inbox says so, and nothing goes to Pi alone unsaid.
-  expect(body.tags).toEqual([CODEX]);
+  await until(() => says() === 'Asks Pi', 'one agent on the line');
+  expect(offers()).toEqual(['add']);
+  expect((await send()).tags).toEqual([CODEX, PI]);
 });
 
 test.skipIf(!hasDom)('Send to it instead leaves out the agents added with + too, and Ask instead brings them back', async () => {
@@ -544,21 +674,6 @@ test.skipIf(!hasDom)('Send to it instead leaves out the agents added with + too,
   const body = await send();
   expect(body.to).toMatchObject({ session: 'ses_codex' });
   expect(body).not.toHaveProperty('tags');
-});
-
-test.skipIf(!hasDom)('Send to it instead ended by taking every name out: an agent added with + is To again, never nobody', async () => {
-  adoptSwarmOn(true);
-  await open();
-  await tag('', 'pi', 'ses_pi');
-  await until(() => inTo().includes('Pi'), 'Pi in To');
-  await choose('[data-compose-add-agent]', 'ses_claude');
-  await until(() => inTo().includes('Claude Code'), 'Claude Code added');
-  await tag('@Pi or ', 'co', 'ses_codex');
-  await until(() => line() === 'ask', 'the line');
-  instead('handoff');
-  await type('Look at the refunds');
-  await until(() => inTo().includes('Claude Code'), 'Claude Code in To');
-  expect((await send()).to).toMatchObject({ session: 'ses_claude' });
 });
 
 test.skipIf(!hasDom)('Send to it instead, then an agent added with +: it goes beside the one in To, and what was put aside stays out', async () => {
@@ -658,6 +773,10 @@ test.skipIf(!hasDom).each([
   await useTheOther(draftOf('Ask @Codex about the refunds', { tags: [{ session: 'ses_codex', label: 'Codex' }], updated_at: '2026-12-28T02:30:00.000Z' }));
   await until(() => words().value === 'Ask @Codex about the refunds' && line() === 'ask', 'Codex asked');
   await until(() => chips().length === 1, 'its name a chip');
+  // Another To chosen by hand changes nothing for it.
+  await choose('[data-compose-to]', 'ses_pi');
+  await until(() => inTo().includes('Pi'), 'Pi in To');
+  expect((await send()).tags).toEqual([CODEX]);
 });
 
 test.skipIf(!hasDom)("Use the other keeps that draft's To, though a name in these words had put the same agent there", async () => {

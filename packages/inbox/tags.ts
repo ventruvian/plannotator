@@ -214,7 +214,8 @@ export interface TagModeLine {
 /** What the line calls the mode that gives the words to the one agent tagged. */
 export interface TagHandOffWords {
   lead: string;
-  link: (label: string) => string;
+  /** Null: not offered now. */
+  link: ((label: string) => string) | null;
 }
 
 const REPLY_HAND_OFF: TagHandOffWords = { lead: 'Hands this thread to', link: () => 'Hand off instead' };
@@ -239,7 +240,7 @@ export function tagModeLine(tagged: readonly TagOption[], chosen: TagMode, handO
     lead: 'Asks',
     names,
     after,
-    links: [...(canAdd ? [{ mode: 'add' as const, label: 'Add instead' }] : []), ...(canHandOff ? [{ mode: 'handoff' as const, label: handOff.link(names) }] : [])],
+    links: [...(canAdd ? [{ mode: 'add' as const, label: 'Add instead' }] : []), ...(canHandOff && handOff.link ? [{ mode: 'handoff' as const, label: handOff.link(names) }] : [])],
   };
 }
 
