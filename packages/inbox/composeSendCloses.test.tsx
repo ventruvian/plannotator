@@ -670,6 +670,21 @@ test.skipIf(!hasDom)('a held Send that went has nothing to cancel: its notice go
   await until(() => toast() === null, 'the notice gone');
 });
 
+test.skipIf(!hasDom)('held as something else can be undone: the Undo is there again after it', async () => {
+  const id = await keepDraft('An older idea.');
+  const held = gate();
+  answerSend = () => held.answer;
+  await sendToMini('Rotate the staging password.');
+  press(host!.querySelector('[data-drafts-nav]'));
+  await until(() => host!.querySelector(`[data-draft-id="${id}"] [data-draft-delete]`) !== null, 'the older draft');
+  press(host!.querySelector(`[data-draft-id="${id}"] [data-draft-delete]`));
+  await until(() => undo() !== null, 'its Undo');
+  held.open(HELD);
+  await until(() => toastAction()?.textContent === 'Cancel', 'the held Send');
+  closeToast();
+  await until(() => undo() !== null, 'the Undo again');
+});
+
 test.skipIf(!hasDom)('a New message closed with words while a refusal waits: "Draft saved" with its Reopen comes first, the refusal after it', async () => {
   const first = gate();
   answerSend = () => first.answer;
@@ -725,6 +740,105 @@ test.skipIf(!hasDom)('words added between Send and the close are on the draft to
   await openDraftRow();
   expect(inDialog('[data-compose-to="start"]')).not.toBeNull();
 });
+
+test.skipIf(!hasDom)('a refused draft changed in another window: its row opens what that window wrote, and the older words are not offered again', async () => {
+  await refuseOne('First words.');
+  const [draft] = (await read<{ drafts: { id: string; updated_at: string }[] }>('/api/inbox/drafts')).drafts;
+  const { serverSession } = await read<{ serverSession: string }>('/api/inbox/settings');
+  expect((await loopback(`/api/inbox/drafts/${draft!.id}`, 'POST', JSON.stringify({ serverSession, body: 'Newer words.', to: null, project: null, files: [], base: draft!.updated_at }))).status).toBe(200);
+  frame('drafts', { compose: true });
+  press(host!.querySelector('[data-drafts-nav]'));
+  await until(() => host!.querySelector('[data-draft-id]')?.textContent?.includes('Newer words') === true, 'the newer words in the list');
+  await openDraftRow();
+  expect(words()).toBe('Newer words.');
+  escape();
+  await until(() => dialog() === null, 'closed');
+  await settle(200);
+  expect(toast() ?? '').not.toContain('First reason.');
+});
+
+test.skipIf(!hasDom)('a refused draft deleted: nothing offers to reopen it, only its own Undo', async () => {
+  await refuseOne('Retry me.');
+  press(host!.querySelector('[data-drafts-nav]'));
+  await until(() => host!.querySelector('[data-draft-delete]') !== null, 'the draft row');
+  press(host!.querySelector('[data-draft-delete]'));
+  await until(() => undo() !== null, 'its Undo');
+  closeToast();
+  await settle(200);
+  expect(toast()).toBeNull();
+});
+
+test.skipIf(!hasDom)('"Leave page?" is each New message\'s own: one that went never answers for the words in the next', async () => {
+  const first = gate();
+  answerSend = () => first.answer;
+  await renderApp();
+  await openCompose();
+  await pick('ses_a');
+  type('First idea.');
+  pressSend();
+  await until(() => dialog() === null, 'the first on its way');
+  const wouldAsk = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  expect(wouldAsk()).toBe(false);
+  refuseDrafts = true;
+  await openCompose();
+  type('Second idea.');
+  expect(wouldAsk()).toBe(true);
+  first.open(null);
+  await until(() => toast()?.includes('Sent to Claude Code') === true, 'the first sent');
+  expect(wouldAsk()).toBe(true);
+});
+
+test.skipIf(!hasDom)("a closed New message reads no sessions and gives the open thread its project's skills back; opened again, it does both", async () => {
+  const seen = async () => {
+    reads = [];
+    // The window is looked at again: what is open reads the live agents at once.
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await settle(100);
+    return { reads: reads.filter((path) => /\/sessions(\?|$)/.test(path)).length, skills: (await withProjectSkills([])).length };
+  };
+  launch = STARTS();
+  mini = { agents: [], projects: [] };
+  await refuseOne('Retry me.');
+  setSkillScope('msg_open');
+  const closed = await seen();
+  press(toastAction());
+  await until(() => dialog() !== null, 'the dialog again');
+  const open = await seen();
+  // Closed, the one read left is the window's own.
+  expect([closed, open.skills]).toEqual([{ reads: 1, skills: 1 }, 0]);
+  expect(open.reads).toBeGreaterThan(closed.reads);
+});
+
+test.skipIf(!hasDom)("an older computer asked to update: its row is told of that message's thread, not of another New message's that went there first", async () => {
+  launch = STARTS();
+  mini = { agents: [{ agent: 'claude-code', name: 'Claude Code' }], projects: [{ id: 'prj_infra', name: 'infra', root: '/Users/mini/code/infra', exists: true }], scratch: { root: '/Users/mini/Plannotator' } };
+  miniUpdate = { phase: 'behind', target: '0.30.0', from: '0.29.0', can_update: false, self_update: false };
+  const thread = (n: string): Answer => ({ status: 200, body: { thread_id: `msg_${n.repeat(26)}`, message: {}, replayed: false } });
+  const ask = gate();
+  answerSend = (send) => (send.body.startsWith('Then') ? thread('B') : ask.answer);
+  await renderApp();
+  goTo('#settings/machines');
+  await until(() => document.querySelector('[data-machine-update]') !== null, 'How to update');
+  press(document.querySelector('[data-machine-update]'));
+  await until(() => document.querySelector('[data-machine-ask-start]') !== null, 'Start an agent there');
+  press(document.querySelector('[data-machine-ask-start]'));
+  await until(() => inDialog('[data-compose-to="start"]') !== null, 'the ask, to a new agent there');
+  pressSend();
+  await until(() => dialog() === null, 'the ask on its way');
+  await openCompose();
+  await pickStart();
+  press(inDialog('[data-compose-folder]'));
+  await until(() => inDialog('[data-compose-folder-option="prj_infra"]') !== null, "Mac mini's projects");
+  press(inDialog('[data-compose-folder-option="prj_infra"]'));
+  type('Then this.');
+  pressSend();
+  await until(() => sends.length === 2, 'both sent');
+  await settle(200);
+  expect(asks).toEqual([]);
+  ask.open(thread('A'));
+  await until(() => asks.length > 0, 'the row told');
+  expect(asks).toEqual([`msg_${'A'.repeat(26)}`]);
+}, 20_000);
 
 test.skipIf(!hasDom)('a reaction made while a refusal is on screen: Z takes it back, as the window says, and the refusal is there again', async () => {
   // Plain news: a message with an open question takes no reaction.
@@ -786,6 +900,20 @@ async function drawToasts(refused?: string, sending: Partial<ComposeSending> = {
   if (refused) await act(async () => at.away.refuse(0, refused));
   return { ...at, send };
 }
+
+test.skipIf(!hasDom)('"Sending to…" is said of a Send on its way: not of one that waits for its time, and never over a refusal', async () => {
+  const later = await drawToasts(undefined, { later: true });
+  await settle(400);
+  expect(later.up()).toBeNull();
+  await later.send({ agent: 'Codex' });
+  await settle(400);
+  expect(later.up()?.lead).toBe('Sending to Codex…');
+  act(() => root!.unmount());
+  const { up, send } = await drawToasts('That did not work.');
+  await send({ agent: 'Codex' });
+  await settle(400);
+  expect(up()?.lead).toBe('Not sent. That did not work.');
+});
 
 test.skipIf(!hasDom)('an answer as "on its way" is about to be said: the answer stays, however long the window takes to draw it', async () => {
   const { away, toasts, up } = await drawToasts();
