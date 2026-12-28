@@ -19,14 +19,14 @@ const dir = mkdtempSync(join(tmpdir(), "plannotator-draft-mentions-back-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const THREAD = "msg_01ARZ3NDEKTSV4RRFFQ69G5FAV";
-const WORDS = "Read Retry worker first";
+const WORDS = "Read Retry worker first, @Codex";
 const MENTION = { thread_id: THREAD, title: "Retry worker", label: "Retry worker", at: 5 };
 const SENT = inboxThreadMentionWords(WORDS, [MENTION]);
 
-test("Send later's Cancel gives back the words and the mention", () => {
-  const record = { kind: "new", request: { body: SENT, uploads: [] } } as unknown as InboxLater;
+test("Send later's Cancel gives back the words, the mention and the agents the words name", () => {
+  const record = { kind: "new", request: { body: SENT, uploads: [], tags: [{ host: "codex", session: "ses_codex", label: "Codex" }, { host: "pi", session: "ses_pi" }] } } as unknown as InboxLater;
   const draft = laterPutBack({ dir } as unknown as InboxStore, record);
-  expect(draft).toMatchObject({ body: WORDS, mentions: [MENTION] });
+  expect(draft).toMatchObject({ body: WORDS, mentions: [MENTION], tags: [{ session: "ses_codex", label: "Codex" }] });
 });
 
 test("a held Send that could not go keeps the words and the mention in Drafts", () => {

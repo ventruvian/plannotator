@@ -30,7 +30,7 @@ export function laterPutBack(store: InboxStore, record: InboxLater, now: () => D
   }
   // New message: its draft names what New message's own draft would (ComposeDialog's `draftInput`): a running agent
   // as To, a new session's project and agent as the start it reopens with.
-  const request = record.request as { to?: { host?: string; session?: string; launch?: { agent?: string; project_id?: string; folder?: string } }; thread_name?: string };
+  const request = record.request as { to?: { host?: string; session?: string; launch?: { agent?: string; project_id?: string; folder?: string } }; thread_name?: string; tags?: unknown };
   const launch = request.to?.launch;
   const project = launch?.project_id ? projectOf(launch.project_id) : null;
   const root = project?.root ?? launch?.folder ?? null;
@@ -41,6 +41,7 @@ export function laterPutBack(store: InboxStore, record: InboxLater, now: () => D
     {
       // The words as the person wrote them: each thread mention its title again, kept as a mention (the list goes).
       ...inboxThreadMentionsTakenBack(words),
+      tags: request.tags,
       to: !launch && request.to?.host && request.to.session ? { host: request.to.host, session: request.to.session, project_root: null, project_name: null, started_at: null } : null,
       project: root ? { id: project?.id ?? null, root, name } : null,
       ...(launch?.agent && root ? { start: { agent: launch.agent, machine: null, folder: root, name } } : {}),

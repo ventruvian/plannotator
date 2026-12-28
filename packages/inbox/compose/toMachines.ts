@@ -5,7 +5,7 @@
  */
 import type { InboxComposeLaunch, InboxComposeSession } from '@plannotator/core/inbox-types';
 import { whenTime } from '../format';
-import { defaultStartProject, filterGroups, pickerRows, type ComposeGroup, type ComposeStart, type MachineLaunchProject, type PickerRow } from './model';
+import { defaultStartProject, filterGroups, pickerRows, type ComposeGroup, type ComposeStart, type ComposeTarget, type MachineLaunchProject, type PickerRow } from './model';
 
 /** This computer's key in the switch (a linked machine's is its id). */
 export const HERE = 'here';
@@ -42,6 +42,18 @@ export type ToItem =
 
 /** A machine whose running agents can be picked now (an asleep one's are shown, never picked). */
 export const agentsPickable = (machine: ToMachine): boolean => !machine.asleep;
+
+/** The session `id` as To takes it, and the computer it is on; null once it is gone or its computer sleeps. */
+export function findToSession(machines: readonly ToMachine[], id: string): { target: ComposeTarget; machineKey: string } | null {
+  for (const m of machines) {
+    if (!agentsPickable(m)) continue;
+    for (const group of m.groups) {
+      const target = group.sessions.find((s) => s.session === id);
+      if (target) return { target, machineKey: m.key };
+    }
+  }
+  return null;
+}
 
 /** The items ↓ ↑ and Enter walk: a running agent that can take a message now, a start row. */
 export const pickable = (item: ToItem): boolean => (item.type === 'session' && agentsPickable(item.machine)) || item.type === 'start';

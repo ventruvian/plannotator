@@ -5152,6 +5152,8 @@ export interface InboxDraft {
   start_place?: InboxDraftStartPlace;
   /** The threads mentioned in the words, as a reply draft keeps them (`InboxReplyDraft.mentions`). Absent: none. */
   mentions?: InboxReplyMention[];
+  /** The agents tagged with `@` in the words, as a reply draft keeps them (`InboxReplyDraft.tags`). Absent: none. */
+  tags?: InboxReplyDraftTag[];
 }
 
 /** A draft's folder pick (`InboxDraft.start`). */

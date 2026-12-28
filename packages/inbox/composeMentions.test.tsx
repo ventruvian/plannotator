@@ -243,13 +243,15 @@ test.skipIf(!hasDom)('opened from the row menu, the message starts with the thre
   expect(sent[0]!.body.startsWith(`${INBOX_THREAD_MENTION_WORDS.inline(1, THREAD)}, ${INBOX_THREAD_MENTION_WORDS.inline(2, OTHER)} say the same thing twice`)).toBe(true);
 });
 
-test.skipIf(!hasDom)('a new thread is never named after a thread its words mention', async () => {
+test.skipIf(!hasDom)('a new thread is never named after a thread or an agent its words name', async () => {
   await open(draftOf('Do for billing what Rate limit did', { mentions: [{ ...MENTION, at: 20 }] }));
   await pressSend();
   await until(() => sent.length === 1, 'the Send');
   expect(sent[0]).toMatchObject({ thread_name: 'Billing', thread_name_auto: true });
+  expect(suggestThreadName(topicWords('@Claude Code and @Claude look at the paste bug', [], [{ session: 'a', label: 'Claude' }, { session: 'b', label: 'Claude Code' }]))).toBe('Paste bug');
   expect(suggestThreadName(topicWords('Continue Rate limit', [{ ...MENTION, at: 9 }]))).toBe('Continue');
-  // A title's `'s` goes with it.
+  // A name's `'s` goes with it.
+  expect(suggestThreadName(topicWords("Fix @Codex's broken paste handler", [], [{ session: 'a', label: 'Codex' }]))).toBe('Broken paste handler');
   expect(topicWords("Fix Rate limit’s retry loop", [{ ...MENTION, at: 4 }])).toBe('Fix , retry loop');
 });
 

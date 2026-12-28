@@ -420,7 +420,7 @@ export function ComposerFieldBase<Scope extends ReplyMentionsScope = ReplyMentio
         mirrorClassName="ib-rmirror"
         skillReferences
         tokens={fieldTokens}
-        mentionChips={source ? { people: mention.mentions, tokenClassName: TAG_TOKEN_CLASS } : null}
+        mentionChips={source ? { people: tags?.plain?.size ? mention.mentions.filter((p) => !tags.plain!.has(p.id)) : mention.mentions, tokenClassName: TAG_TOKEN_CLASS } : null}
         listboxId={listboxId}
         listboxOpen={skillMenuShown || hashMenuShown || threadMenuShown || tagMenuShown}
         activeOptionId={activeOption}
