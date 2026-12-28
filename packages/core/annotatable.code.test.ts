@@ -91,6 +91,19 @@ describe("config and data files in the annotatable seam", () => {
 		expect(documentRenderKindForPath("Account.cls")).toBeNull();
 	});
 
+	test("Org files open as code in the Org grammar, also when config lists .org as markdown", () => {
+		for (const path of ["notes/plan.org", "TODO.ORG"]) {
+			expect(isAnnotatableTextPath(path)).toBe(true);
+			expect(annotateDocumentRenderKind({ filePath: `/repo/${path}` })).toBe("code");
+			expect(codeDocumentLanguage(path)).toBe("org");
+		}
+		// People worked around the missing support with `markdownExtensions: [".org"]`; that line must not
+		// bring the markdown reading back.
+		expect(normalizeMarkdownExtensions([".org", ".livemd"])).toEqual([".livemd"]);
+		// A site's address is not an Org file.
+		expect(annotateDocumentRenderKind({ filePath: "https://orgmode.org" })).toBeNull();
+	});
+
 	test("a multi-document YAML keeps its leading --- block", () => {
 		expect(shouldStripFrontmatter("k8s.yaml")).toBe(false);
 	});

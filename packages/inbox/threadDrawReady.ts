@@ -26,6 +26,7 @@ import { ensureHighlight, forgetHighlightRejection, highlightRejection } from '@
 import { failedChunkUrl } from '@plannotator/ui/components/LazyBlockBoundary';
 import { getMathRenderer, loadMathRenderer } from '@plannotator/ui/utils/math';
 import { isGraphvizLanguage, isMermaidLanguage } from '@plannotator/ui/components/diagramLanguages';
+import { applyFileLanguageFixes } from '@plannotator/review-editor/utils/highlightLanguage';
 import { DEFAULT_SYNTAX_THEME, resolveFenceTheme } from '@plannotator/ui/utils/syntaxTheme';
 
 /**
@@ -41,6 +42,9 @@ export function __setDrawReadyCapForTests(ms: number | undefined): void {
 }
 
 type ThemePair = { dark: string; light: string };
+
+// A file's language is asked of Pierre here and in the code view: both know the names Pierre's own table lacks (.org, .svg).
+applyFileLanguageFixes();
 
 /** The fence theme the window draws in now, kept by WarmCodeHighlight (inside the ThemeProvider). */
 let theme = resolveFenceTheme('plannotator', 'dark');

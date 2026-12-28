@@ -7,7 +7,7 @@
 import { INBOX_ATTACHMENT_FEEDBACK_TITLE, INBOX_BROWSER_FEEDBACK_TITLE, INBOX_GUIDE_FEEDBACK_TITLE, INBOX_LIVE_SITE_FEEDBACK_TITLE, INBOX_MESSAGE_FEEDBACK_TITLE, INBOX_OWN_MESSAGE_FEEDBACK_TITLE, inboxReviewTitleLine } from '@plannotator/core/inbox-review';
 import { indexQuestionBlocks, type IndexedQuestion } from '@plannotator/core/question-block';
 import { inboxUrl, machineOf } from './inboxUrl';
-import { diagramRenderKindForPath, isDiagramRenderKind, shouldStripFrontmatter } from '@plannotator/core/annotatable';
+import { diagramRenderKindForPath, documentRenderKindForPath, isDiagramRenderKind, shouldStripFrontmatter } from '@plannotator/core/annotatable';
 import { imageRegionNumbers, imageRegionTitle } from '@plannotator/core/image-region';
 import { diagramAnchorLocationLine, parseDiagramAnchor } from '@plannotator/core/diagram-anchor';
 import { isExcalidrawDrawable } from '@plannotator/core/excalidraw-file';
@@ -31,6 +31,7 @@ import {
 } from '@plannotator/core/inbox-types';
 export { imageFitAxis, WIDE_IMAGE_RATIO } from '@plannotator/ui/components/imageZoom';
 import { AnnotationType, type Annotation, type Block, type CodeAnnotation, type ImageAttachment } from '@plannotator/ui/types';
+import { parseAsciidocToBlocks } from '@plannotator/ui/utils/asciidocParser';
 import { additionalTargetsExportBlock, diagramDocumentBlocks, elementContextExportBlock, exportLinkedDocAnnotations, parseMarkdownToBlocks, quickLabelTipLine } from '@plannotator/ui/utils/parser';
 import { agentWhenTime } from './format';
 import { pictureLines, withPictureFiles } from './commentPictureFiles';
@@ -38,7 +39,7 @@ import { namedImageUrl } from './images';
 import type { PrototypeNames } from './prototypes';
 import { planDecisionCommentLine } from '@plannotator/ui/components/plan-card/planDecisionsModel';
 
-/** Plannotator's blocks for a file: one diagram block for a diagram source, one code block for code, the markdown pipeline for text, none for HTML or a binary kind. */
+/** Plannotator's blocks for a file: one diagram block for a diagram source, one code block for code, the AsciiDoc parser for AsciiDoc, the markdown pipeline for other text, none for HTML or a binary kind. */
 export function attachmentBlocks(kindValue: InboxAttachmentKind | string, text: string, name: string): Block[] {
   // A caller may hand in the view kind it already read (AttachmentPane does).
   const kind = kindValue === 'excalidraw' ? kindValue : inboxViewKind(kindValue, name);
@@ -46,17 +47,9 @@ export function attachmentBlocks(kindValue: InboxAttachmentKind | string, text: 
   if (kind === 'html' || kind === 'image' || kind === 'video' || kind === 'audio' || kind === 'pdf' || kind === 'file') return [];
   if (isDiagramRenderKind(kind)) return diagramDocumentBlocks(text, kind);
   if (kind === 'code') return codeDocumentBlocks(text, name);
+  if (kind === 'text' && documentRenderKindForPath(name) === 'asciidoc') return parseAsciidocToBlocks(text);
   return parseMarkdownToBlocks(text, shouldStripFrontmatter(name) ? undefined : { frontmatter: false });
 }
-
-/**
- * Data and log files the window draws with the code view (exact lines,
- * indentation kept, line comments) though their kind is `text`: the markdown
- * pipeline ran their lines together and read `#` as a heading. Plain `.txt`
- * keeps the text view. Decided on screen, so files already sent show this way
- * too; a text comment left on one before shows as Unanchored.
- */
-const CODE_VIEW_TEXT_EXTENSIONS = new Set(['log', 'yaml', 'yml', 'json', 'jsonc', 'json5', 'toml', 'ini', 'cfg', 'conf', 'properties', 'csv', 'tsv', 'xml']);
 
 /**
  * How the window draws a file. `excalidraw` is the window's alone, never stored or sent: a `.excalidraw` file (an
@@ -66,7 +59,11 @@ const CODE_VIEW_TEXT_EXTENSIONS = new Set(['log', 'yaml', 'yml', 'json', 'jsonc'
 export type InboxViewKind = InboxAttachmentKind | 'excalidraw';
 
 /**
- * The kind the window draws a file as: its stored kind, except data and log files, drawn as code, and drawings.
+ * The kind the window draws a file as: its stored kind, except drawings and the `text` files annotate shows as their
+ * own source (`documentRenderKindForPath`: data, logs, LaTeX, Org), which take the code view (exact lines, indentation
+ * kept, line comments): the markdown pipeline ran their lines together and read `#` as a heading. Decided on screen by
+ * annotate's own rule, so a format annotate learns, and files already sent, show the same way here; a text comment
+ * left on one before shows as Unanchored.
  * Given the file's `text`, a `.excalidraw` file that does not parse, or has nothing to draw, takes the view it took
  * before drawings (the code view, its lines and line comments).
  */
@@ -74,11 +71,7 @@ export function inboxViewKind(kindValue: InboxAttachmentKind | string, name: str
   const kind = readInboxAttachmentKind(kindValue);
   if ((kind === 'text' || kind === 'code') && /\.excalidraw$/i.test(name.trim()) && (text === undefined || isExcalidrawDrawable(text))) return 'excalidraw';
   if ((kind === 'text' || kind === 'code') && diagramRenderKindForPath(name) === 'plannotator-diagram') return 'plannotator-diagram';
-  if (kind !== 'text') return kind;
-  const lower = name.toLowerCase();
-  if (lower.endsWith('.env.example')) return 'code';
-  const ext = /\.([a-z0-9]+)$/.exec(lower)?.[1];
-  return ext !== undefined && CODE_VIEW_TEXT_EXTENSIONS.has(ext) ? 'code' : kind;
+  return kind === 'text' && documentRenderKindForPath(name) === 'code' ? 'code' : kind;
 }
 
 /** Names without an extension that a highlighter grammar knows by another name. */
@@ -92,7 +85,7 @@ const CODE_NAME_LANGUAGES: Record<string, string> = {
   brewfile: 'ruby',
 };
 /** Extensions a highlighter grammar knows by another name; any other extension is tried as is, and an unknown one stays plain. */
-const CODE_EXTENSION_LANGUAGES: Record<string, string> = { h: 'c', hpp: 'cpp', ex: 'elixir', exs: 'elixir', tf: 'hcl' };
+const CODE_EXTENSION_LANGUAGES: Record<string, string> = { h: 'c', hpp: 'cpp', ex: 'elixir', exs: 'elixir', tf: 'hcl', sty: 'latex', bib: 'bibtex' };
 
 /** The highlighting language for a code file's name, or undefined (plain text). */
 export function codeLanguageOf(name: string): string | undefined {

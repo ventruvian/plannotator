@@ -234,7 +234,8 @@ export const parseAsciidocToBlocks = (source: string): Block[] => {
   let buffer: string[] = [];
   let bufferStartLine = 1;
   let bufferEndLine = 1;
-  let pendingMeta: PendingMeta | null = null;
+  // A cast: only closures assign it, so strict TypeScript would take it for `null` below.
+  let pendingMeta = null as PendingMeta | null;
   // Lines directly under the document title are its author and revision.
   let headerLinesLeft = 0;
   // A lone `+` attaches the next paragraph to the previous list item.
@@ -540,7 +541,7 @@ export const parseAsciidocToBlocks = (source: string): Block[] => {
       // Attributes above the title still belong to the block below it, and a
       // `+` above it still attaches that block to the list.
       if (pendingMeta) pendingMeta.startLine = lineNum + 1;
-      const attached = listContinuation;
+      const attached: boolean = listContinuation;
       push({ type: 'paragraph', content: `**${transpileInline(title[1].trim(), attrs)}**`, startLine: lineNum });
       listContinuation = attached;
       continue;

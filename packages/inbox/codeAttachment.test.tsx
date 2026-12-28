@@ -9,7 +9,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { InboxAttachmentState } from '@plannotator/core/inbox-types';
-import { CODE_EXCERPT_MAX_CHARS, CODE_HIGHLIGHT_MAX_CHARS, codeCommentAnnotation, codeDocumentBlocks, codeRangeMatches, codeRangeOf, hasLineLongerThan, inboxViewKind } from './attachments';
+import { attachmentBlocks, CODE_EXCERPT_MAX_CHARS, CODE_HIGHLIGHT_MAX_CHARS, codeCommentAnnotation, codeDocumentBlocks, codeRangeMatches, codeRangeOf, hasLineLongerThan, inboxViewKind } from './attachments';
 import type { InboxAnnotationRecord } from '@plannotator/core/inbox-types';
 import { AnnotationType, type Annotation } from '@plannotator/ui/types';
 
@@ -130,14 +130,23 @@ test.skipIf(!hasDom)('the tile names the kind of a code attachment', async () =>
 });
 
 // Row 44: logs, YAML, CSV and JSON ran their lines together through the markdown pipeline (# read as a heading).
-test('data and log files are drawn as code; .txt and markdown keep their own view', () => {
-  for (const name of ['worker.log', 'config.yaml', 'ci.yml', 'data.csv', 'rows.tsv', 'package.json', 'Cargo.toml', 'app.ini', 'site.conf', 'feed.xml', '.env.example']) {
+test('data, log, LaTeX and Org files are drawn as code; .txt and markdown keep their own view', () => {
+  for (const name of ['main.tex', 'macros.sty', 'refs.bib', 'plan.org', 'worker.log', 'config.yaml', 'ci.yml', 'data.csv', 'rows.tsv', 'package.json', 'Cargo.toml', 'app.ini', 'site.conf', 'feed.xml', '.env.example']) {
     expect(inboxViewKind('text', name)).toBe('code');
   }
   expect(inboxViewKind('text', 'notes.txt')).toBe('text');
   expect(inboxViewKind('text', 'README')).toBe('text');
   expect(inboxViewKind('markdown', 'plan.md')).toBe('markdown');
   expect(inboxViewKind('code', 'replay.sh')).toBe('code');
+});
+
+// The markdown pipeline took a `#` comment in an AsciiDoc listing for the page's title.
+test('an AsciiDoc file is read as AsciiDoc, as annotate reads it', () => {
+  const blocks = attachmentBlocks('text', '= Retry policy\n\n[source,python]\n----\n# only due rows\nsend(rows)\n----\n', 'guide.adoc');
+  expect(blocks.map((block) => [block.type, block.content])).toEqual([
+    ['heading', 'Retry policy'],
+    ['code', '# only due rows\nsend(rows)'],
+  ]);
 });
 
 const yaml: InboxAttachmentState = { ...attachment, id: 'att_01K7YYYYYYYYYYYYYYYYYYYYYY', path: '/work/api/deploy.yaml', name: 'deploy.yaml', kind: 'text' };

@@ -168,6 +168,16 @@ test.skipIf(!hasDom)("a code file draws once its grammar is in, in Pierre's them
   expect(host!.querySelector('[data-code-view]') !== null).toBe(true);
 });
 
+// Pierre's own table has no .org, so the file stayed plain.
+test.skipIf(!hasDom)('an Org file is coloured in the Org grammar', async () => {
+  const pierre = heldPierre();
+  const text = '* TODO Retry policy\n';
+  await openPane(file('plan.org', 'code', text), text);
+  expect(pierre.asked).toEqual(expect.arrayContaining(['org pierre-dark', 'org pierre-light']));
+  await act(async () => pierre.release());
+  await ticks();
+});
+
 test.skipIf(!hasDom)('a code file opened asks for its grammar with the file, not after it', async () => {
   const pierre = heldPierre();
   let land: (text: string) => void = () => {};

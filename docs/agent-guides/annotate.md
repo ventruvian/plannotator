@@ -16,8 +16,8 @@ Input type detected:
                and its session writes nothing to the data dir (no history copy, no
                submit record, no feedback archive); source-code extensions stay with
                code review
-  .tex/.sty/.bib (LaTeX) → read from disk, shown the same way as highlighted
-             source (see "Config and data files" below)
+  .tex/.sty/.bib (LaTeX), .org (Org mode) → read from disk, shown the same way as
+             highlighted source (see "Config and data files" below)
              All single-file annotate reads and /api/doc document serves are capped at
              2MB (`MAX_ANNOTATABLE_FILE_BYTES` in `packages/core/annotatable.ts`) —
              larger files get a clear "File too large to annotate (max 2MB)" error.
@@ -67,6 +67,7 @@ The config and data formats (`.yaml` `.yml` `.json` `.jsonc` `.json5` `.toml` `.
 
 - `.cfg` and `.conf` get no grammar (an nginx `.conf` is not INI; fences are never guessed, #1212), `.properties` uses `ini`, `.env.example` uses `dotenv`.
 - LaTeX sources join this family: `.tex` and `.sty` use Shiki's `latex` grammar, `.bib` uses `bibtex` (both already in the bundled Shiki, no new dependency), so `plannotator annotate paper/main.tex` opens the file as highlighted source with line comments in both runtimes (before, the CLI answered "File type not supported: .tex"). `.cls` is left out: Apex and VBA class files use it too. This is the source view only; a typeset reader (#3940) is not part of it. Tests: `packages/core/annotatable.code.test.ts`, `packages/server/annotate.tex.test.ts` and its Pi mirror `apps/pi-extension/server/serverAnnotate-tex.test.ts`.
+- Org files join it the same way (#6578): `.org` uses Shiki's `org` grammar. This is the source view only; the formatted page the issue asks for is not built yet. `.org` in `markdownExtensions` is ignored like every built-in extension, so a config that listed it to get past "File type not supported" opens the source view too. Tests: `packages/core/annotatable.code.test.ts`, `packages/server/annotate.org.test.ts` and its Pi mirror `apps/pi-extension/server/serverAnnotate-org.test.ts`.
 - Past `CODE_DOCUMENT_HIGHLIGHT_LIMIT` (128 KB) the block has no language: one Shiki pass over a whole large log or JSON dump would stall the page, so it shows as plain monospace text, still annotatable.
 - The whole file is one block, so a block-span line label would name every line. The block sets `contentStartLine`, and the export (`lineLabelForAnnotation`) and Ask AI's lines (`selectionSourceLines`, given the selected text) count the comment's own lines from its position in the block: a comment on line 6 exports `(line 6)`.
 - That position is measured from the selection, not searched for: `CodeBlock` marks such a block with `data-content-start-line`, and the highlighter stores the selection's real offset in it (the annotation's `startOffset`, and the comment popover's `startOffset` for Ask AI). A line that appears twice therefore names the copy that was selected. A repeated quote with no offset that still holds it gets the file's span, never a guess at the first copy.

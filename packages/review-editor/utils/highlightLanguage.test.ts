@@ -17,6 +17,7 @@ const ROWS: Array<[path: string, grammar: string | undefined]> = [
   ['app/build.gradle', 'groovy'],
   ['home/.zshrc', 'zsh'],
   ['assets/icon.svg', 'xml'],
+  ['notes/plan.org', 'org'],
   // Shiki has no grammar for these, so they stay plain rather than borrow one.
   ['go.mod', undefined],
   ['.gitignore', undefined],

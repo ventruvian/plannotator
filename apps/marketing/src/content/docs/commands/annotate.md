@@ -16,6 +16,7 @@ The `/plannotator-annotate` command opens files, URLs, or folders in the Plannot
 | Config or data file | `plannotator annotate config.yaml` | Opens the file directly, shown as its own text with syntax highlighting |
 | Diagram file | `plannotator annotate flow.mmd` | Renders the whole file as one diagram in the diagram viewer |
 | AsciiDoc file | `plannotator annotate docs/guide.adoc` | Renders the AsciiDoc document |
+| LaTeX or Org file | `plannotator annotate notes/plan.org` | Opens the file directly, shown as its own source with syntax highlighting |
 | HTML file | `plannotator annotate docs/guide.html` | Renders the HTML directly |
 | URL | `plannotator annotate https://docs.stripe.com/api` | Fetches the page, converts to markdown, then opens |
 | Local app URL | `plannotator annotate http://localhost:5173` | Opens your running dev app live and annotates it in place |
@@ -24,6 +25,8 @@ The `/plannotator-annotate` command opens files, URLs, or folders in the Plannot
 ### Supported file types
 
 Beyond `.md`, `.mdx`, `.txt`, `.html`, and `.htm`, annotate accepts common plain-text config and data formats: `.yaml`, `.yml`, `.json`, `.jsonc`, `.json5`, `.toml`, `.ini`, `.cfg`, `.conf`, `.properties`, `.csv`, `.tsv`, `.log`, `.xml`, and `.env.example`. These show as their own text, monospace and line by line, syntax-highlighted in their language (`.cfg` and `.conf` stay plain, since the name doesn't say which syntax is inside). You select and annotate them like any other document, and a `#` comment stays a comment. A file over 128 KB shows without highlighting, so a large log or JSON dump opens quickly.
+
+LaTeX (`.tex`, `.sty`, `.bib`) and Org mode (`.org`) files show the same way: the source, highlighted, with comments on its lines.
 
 ### Coloured text in Markdown
 
@@ -102,7 +105,7 @@ Every argument must be an existing file named by its path. If anything else is m
 
 Opening a non-empty local text file for annotation saves a copy of its content before the UI opens. Reopening the same path compares the current file against the previous saved version ("Show changes") and lists earlier versions in the **Version Browser**. History is keyed by the resolved file path, so a file keeps its versions across edits even when its headings change, and consecutive identical content is deduplicated.
 
-- **What is stored:** Raw local HTML stores the HTML source; with `--markdown`, the converted markdown is stored instead. Eligible local text files include `.md`, `.mdx`, `.txt`, `.html`, `.htm`, config/data formats, diagram sources, AsciiDoc, and configured `markdownExtensions`.
+- **What is stored:** Raw local HTML stores the HTML source; with `--markdown`, the converted markdown is stored instead. Eligible local text files include `.md`, `.mdx`, `.txt`, `.html`, `.htm`, config/data formats, diagram sources, AsciiDoc, LaTeX, Org, and configured `markdownExtensions`.
 - **Folders and multi-file reviews:** In a folder session a text file is snapshotted the first time it is opened; a multi-file review snapshots each text file when the review opens. Raw HTML keeps no history in folder or multi-file sessions.
 - **Live edits:** While a single local Markdown/text file is open, an agent edit to it on disk is also saved as a new version after it settles, so the in-session diff updates. The reviewer's own Edit Mode saves are not snapshotted.
 - **Storage and retention:** Copies live under `~/.plannotator/history/` by default, or `history/` inside `PLANNOTATOR_DATA_DIR` when that variable is set. Nothing prunes them; they remain until you delete them manually.

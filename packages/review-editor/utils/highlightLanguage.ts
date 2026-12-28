@@ -18,6 +18,7 @@ export const FILE_LANGUAGE_FIXES: Readonly<Record<string, string>> = {
   gradle: 'groovy',
   zshrc: 'zsh',
   svg: 'xml',
+  org: 'org',
 };
 
 let applied = false;
