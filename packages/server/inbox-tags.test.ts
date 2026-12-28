@@ -32,6 +32,7 @@ import {
 } from "@plannotator/shared/inbox/connection";
 import { InboxAgentConnection, InboxWake } from "@plannotator/shared/inbox/agent-link";
 import { startInboxServer, type InboxServer } from "./inbox";
+import { tagsByMode } from "./inbox-tags";
 import { INBOX_ASKER_RESTART_GRACE_MS } from "./inbox-sessions";
 
 const roots: string[] = [];
@@ -699,6 +700,13 @@ describe("tags in a New message, Swarm off", () => {
     const added = (await (await send("k2", "Split the export with @Pi", [{ ...PI, mode: "add" }])).json()) as { thread_id: string };
     expect((await thread(server, added.thread_id)).messages[0]!.tags).toEqual([{ ...PI, wakes: true, joined: true }]);
     expect(await wake("ses-pi", "pi", infra)).toContain(INBOX_ADDED_INSTRUCTION);
+  });
+
+  test("one in Conductor's cloud, which can't read the Inbox, is asked and never added", () => {
+    const tag = { host: "conductor", session: "ses-cloud", label: "Harbor", wakes: true };
+    const byMode = (mode: string) => tagsByMode([{ session: tag.session, mode }], [tag], () => "Conductor", false);
+    expect(byMode("ask").tags).toEqual([tag]);
+    expect(() => byMode("add")).toThrow(expect.objectContaining({ code: "mode_needs_live" }));
   });
 
   test("one the words don't name is refused, and so is a hand-off: nothing is written", async () => {

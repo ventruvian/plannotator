@@ -69,6 +69,7 @@ import { commandByOf } from "./inbox-command-by";
 import type { InboxOwnStarts } from "./inbox-own-start";
 import { perfPhase, syncSection } from "./inbox-perf";
 import { INBOX_CLOUD_HOST } from "@plannotator/core/inbox-cloud";
+import { inboxMessageStartsSwarm } from "@plannotator/shared/inbox/swarm-start";
 import { SHIP_IT_INSTRUCTION } from "@plannotator/core/inbox-pull-handoff";
 import { replacesEndedAsker, takesOver, thereInThread, type createInboxLiveSessions } from "./inbox-sessions";
 import { replyDraftPreview, standingReplyDraftTags } from "@plannotator/core/inbox-reply-draft";
@@ -103,9 +104,10 @@ export function createInboxCompose(options: {
   /**
    * New message's other agents (`tags`, each `{ host, session, label?, machine?, mode? }`), resolved as a reply's tags
    * are (this computer's and a linked one's; `mode` ask or add). One the words name (`@label`) is taken as in a reply;
-   * one they don't name only while `unnamed` (Swarm is on, experimental, inbox-swarm-route.ts). Absent: `tags` is refused.
+   * one they don't name only while `unnamed` (Swarm is on, experimental, inbox-swarm-route.ts). `startsSwarm`: the words
+   * name `/swarm`. Absent: `tags` is refused.
    */
-  otherAgents?: { unnamed: () => boolean; resolve: (value: unknown) => Promise<InboxTag[]> };
+  otherAgents?: { unnamed: () => boolean; resolve: (value: unknown, startsSwarm: boolean) => Promise<InboxTag[]> };
   /** A folder to its project (realpath, git toplevel), created on first use: send_message's resolver. */
   resolveProject: (path: string) => Promise<InboxProject>;
   readBody: (req: Request) => Promise<Record<string, unknown>>;
@@ -281,7 +283,7 @@ export function createInboxCompose(options: {
     if (Array.isArray(others) && !options.otherAgents!.unnamed() && standingReplyDraftTags(String(body.body ?? ""), others).length < others.length) {
       throw new InboxError("validation_error", "tags: while Swarm is off, a New message takes only the agents its words name: each with a `label`, and `@label` in `body`.", { field: "tags" });
     }
-    const named = others === null ? [] : await options.otherAgents!.resolve(others);
+    const named = others === null ? [] : await options.otherAgents!.resolve(others, inboxMessageStartsSwarm({ author: { kind: "person" }, body: String(body.body ?? ""), thread_id: "new" }));
     // A scratch launch makes its folder here, named from the thread's name (`abandon` removes it if no thread is written).
     const prepared = launchTarget
       ? await options.launch!.prepare(launchTarget, {

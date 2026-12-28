@@ -114,7 +114,7 @@ import {
   projectWithAgent,
   type MachineLaunchProject,
 } from './model';
-import { takeHeldKeys } from '../keyHold'; import { newUuid } from '../uuid';
+import { takeHeldKeys } from '../keyHold'; import { useToastFloor } from '../toastFloor'; import { newUuid } from '../uuid';
 import { handoffKeys, pullHandoffAskLine, pullHandoffMessage, pullHandoffThreadName, pullLaunchAsk } from '../pulls/model';
 import { forgetUnsentReview, keepUnsentReview, localReviewAsk, localReviewMessage,localReviewName, reviewBoxPullAsk, walkthroughMessage, reviewDefaultTo, reviewLinkListed, reviewLinkStack, reviewPickInReview, reviewToWithChanges, reviewWorkHere, unsentReview, type ReviewBoxPull, type ReviewKind, type ReviewSummary } from './reviewBox';
 import { ReviewRows } from './ReviewRows';
@@ -123,7 +123,7 @@ import { reviewNothingToOpen, reviewOpenOf, reviewToIn, reviewWithAgentFor } fro
 import { FolderMissingNote } from './FolderMissingNote'; import { LaunchTipCard } from './LaunchTipCard';
 import { LAUNCH_TIP_SAID, LAUNCH_TIP_TIMES, launchTipPlace, launchTipPlainOpen, type LaunchTipPlace } from './launchTip';
 import { useComposeAutosave } from './composeAutosave';
-import { mentionSeed, useComposeMentions } from './useComposeMentions';
+import { useComposeMentions } from './useComposeMentions';
 import { machineOf } from '../inboxUrl';
 import { COMPOSE_FIELD_PARTS, olderTakesOneAgent, useComposeTags } from './useComposeTags';
 import { useSuggestedName } from './useSuggestedName';
@@ -148,7 +148,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const textRef = useRef<HTMLTextAreaElement>(null);
   const toRef = useRef<HTMLButtonElement>(null);
   const toRowRef = useRef<HTMLDivElement>(null);
-  const footRef = useRef<HTMLDivElement>(null);
+  const footRef = useRef<HTMLDivElement>(null); useToastFloor(footRef);
   const opening = useRef(composeOpening(request)).current;
   const uid = useId().replace(/[^A-Za-z0-9_-]/g, '');
   const titleId = `ib-cp-title-${uid}`;
@@ -157,8 +157,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
 
   const [draft, setDraft] = useState<DraftView | null>(request.draft ?? null);
   const [typed] = useState(() => unsentReview(box?.pick));
-  const [seed] = useState(() => mentionSeed(request.mentions, current?.name ?? null));
-  const [body, setBody] = useState((request.draft?.ship_it ? '/ship ' : '') + (request.draft?.body ?? request.body ?? (box ? typed.body : seed.text)));
+  const [body, setBody] = useState((request.draft?.ship_it ? '/ship ' : '') + (request.draft?.body ?? request.body ?? (box ? typed.body : '')));
   // The Board card a draft's thread is for: sent later, it still links it.
   const card = request.draft?.card ?? null;
   // The pull requests this thread is for (Launch an agent), kept on its draft: To offers only their projects' agents.
@@ -593,7 +592,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const sendKey = useRef(newUuid());
   const uploadIds = files.uploaded.map((u) => u.upload_id);
   // The chip's suggestion, worked out a moment after typing stops; the same name again changes nothing on screen.
-  const { suggested, suggestNow, picks } = useSuggestedName((text) => shipIt.split(text).words, body, files.files, { mentions: request.draft?.mentions ?? seed.mentions, tags: request.draft?.tags });
+  const { suggested, suggestNow, picks } = useSuggestedName((text) => shipIt.split(text).words, body, files.files, { mentions: request.draft?.mentions, tags: request.draft?.tags });
   // New review names its thread from what it reviews, not from the words.
   const reviewName = !box ? null : boxPull ? pullHandoffThreadName(boxPull.stack, null) : linkOnly ? pullHandoffThreadName(reviewLinkStack(linkOnly.pull), null) : reviewKind !== 'local' ? null : localReviewName(reviewChanges, reviewProject?.name ?? null, reviewWork.branch, reviewWork.base);
   const threadName = draftThreadName(nameState);
@@ -607,7 +606,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   }, [!!box, body, nameState, reviewKind, reviewPick, reviewLink, linkChosen]);
   const draftId = useRef(request.draft?.id ?? inboxId('drf'));
   // The threads its words mention, for the agent in To (none yet: the project the person is looking at).
-  const mentions = useComposeMentions(draftId.current, draft, body, { machine: (start ? start.machine : targetOn) ?? null, project: target?.project ?? start?.project ?? current }, seed);
+  const mentions = useComposeMentions(draftId.current, draft, body, { machine: (start ? start.machine : targetOn) ?? null, project: target?.project ?? start?.project ?? current });
   const said = topicWords(body, mentions.standing); // The person's own words: a mentioned title names no skill.
   // The agents its words name (`useComposeTags` below, once To's machines are known).
   const [tagged, setTagged] = useState(() => tagsKey(request.draft?.tags));
@@ -617,10 +616,9 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const imeHold = useImeCancelHold();
 
   // Nothing written: no words, no files, no typed thread name. An empty compose is never kept as a draft.
-  const own = !draft && body === seed.text ? '' : body; // Opened to mention threads: nothing is written yet.
-  const empty = own.trim() === '' && files.files.length === 0 && threadName.trim() === '';
+  const empty = body.trim() === '' && files.files.length === 0 && threadName.trim() === '';
   const offersAssistant = !box && !card && !pulls && !transport && !co.on, viaAssistant = useAssistantTo(request.draft?.to) && offersAssistant; // A plain New message only: others' Sends carry more.
-  const dirty = isDirty({ body: own, session: viaAssistant ? ASSISTANT_DRAFT_TO.session : chosen, files: uploadIds, threadName, board: boardRequest, startIn: startsIn.kept, coordinator: co.kept, mentions: mentions.key, tags: tagged }, draftSnapshot(draft), draft !== null) || files.uploading;
+  const dirty = isDirty({ body, session: viaAssistant ? ASSISTANT_DRAFT_TO.session : chosen, files: uploadIds, threadName, board: boardRequest, startIn: startsIn.kept, coordinator: co.kept, mentions: mentions.key, tags: tagged }, draftSnapshot(draft), draft !== null) || files.uploading;
   // A draft from the first key: saved after a pause in typing, and as the page hides or goes (composeAutosave.ts).
   const autosave = useComposeAutosave({ id: draftId.current, opened: request.draft?.updated_at ?? null, fresh: !request.draft, keeps: keepsDrafts, unsaved: dirty, empty, ready: !files.uploading && busy === null && !conflict && body.length <= INBOX_DRAFT_BODY_MAX, written: [body, mentions.key, tagged, threadName, uploadIds.join(','), viaAssistant ? ASSISTANT_DRAFT_TO.host : (chosen ?? ''), boardRequest, startsIn.kept ?? '', co.kept].join('\u0000'), input: (base) => draftInput(base), onDraft: (held) => (setDraft(held), setError((said) => (said === saveError.current ? null : said))) });
   const projectName = current?.name ?? null;
@@ -636,16 +634,16 @@ export function ComposeDialog(props: ComposeDialogProps) {
         dialog.setAttribute('open', '');
       }
     } else dialog.setAttribute('open', '');
-    const text = textRef.current;
-    text?.setSelectionRange(text.value.length, text.value.length); // After the words it opens with, focused now or later.
     // A plain New message starts on To (empty: the person picks first); a draft or "Message <host>" starts in the message.
     if (!box && (opening.focus === 'to' || (phone && co.on)) && toRef.current) {
       toRef.current.focus();
       return;
     }
+    const text = textRef.current;
     // Asked first (no words yet): the choice in force, Local, as the first step's own first stop.
     if (!text) return void dialog.querySelector<HTMLElement>('[data-review-choice]:checked')?.focus();
     text.focus();
+    text.setSelectionRange(text.value.length, text.value.length);
     const held = takeHeldKeys(); if (held) setBody((was) => was + held);
   }, []);
 
