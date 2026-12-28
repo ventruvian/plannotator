@@ -203,11 +203,12 @@ export function useComposeAutosave(options: ComposeAutosaveOptions) {
     /**
      * Before a Send that closes the dialog (composeAway.ts): what is written is on the Inbox as this dialog's draft
      * (nothing written: nothing to keep). False when it could not be saved: the dialog stays until the Send's answer.
+     * `added`: closed and refused, with something added since that the draft does not hold.
      */
-    keep: async (): Promise<boolean> => {
+    keep: async (added = false): Promise<boolean> => {
       await settle();
       const now = latest.current;
-      if (now.empty || (base.current !== null && !now.unsaved)) return true;
+      if (now.empty || (base.current !== null && !now.unsaved && !added)) return true;
       let held = false;
       queue(async () => (held = await saveOnce(false)));
       await settle();

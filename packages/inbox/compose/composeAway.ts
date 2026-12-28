@@ -81,9 +81,11 @@ export function useComposeAway() {
       if (one) set({ open, gone: gone.filter((other) => other !== one) });
       return one;
     },
-    refuse: (key: number, refused: string) => {
+    /** `saved`: its draft as the dialog last saved it (words added after Send are kept once more). */
+    refuse: (key: number, refused: string, saved?: string | null) => {
       const { open, gone } = now.current;
-      set({ open, gone: gone.map((one) => (one.key === key ? { ...one, refused } : one)) });
+      const kept = ({ draft, ...sending }: ComposeSending) => ({ ...sending, draft: draft && { ...draft, updated_at: saved ?? draft.updated_at } });
+      set({ open, gone: gone.map((one) => (one.key === key ? { ...one, refused, sending: kept(one.sending) } : one)) });
     },
     /** Drawn again: it is the open dialog now. */
     reopen: (key: number): AwayCompose | null => {

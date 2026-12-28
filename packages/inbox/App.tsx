@@ -5796,7 +5796,7 @@ function Inbox() {
           request={request}
           away={away}
           onSending={(sending) => composeSending(request, sending)}
-          onRefused={(reason) => (composeAway.refuse(key, reason), void refreshDrafts())}
+          onRefused={(reason, saved) => (composeAway.refuse(key, reason, saved), void refreshDrafts())}
           phone={phone}
           current={composeCurrent}
           lastSent={lastSent}

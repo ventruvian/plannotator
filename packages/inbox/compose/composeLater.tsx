@@ -28,7 +28,7 @@ export function takeComposeLater(): string | null {
 }
 
 /** Reopened after a refusal: the time it was to go at is picked again. */
-export const putBackComposeLater = (at: string) => laterArm(BOX, at);
+export const putBackComposeLater = (at: string | null) => (at ? laterArm(BOX, at) : laterDisarm(BOX));
 
 /** Send pressed with a time picked (`taken`: by `takeComposeLater`): scheduled on the computer that starts it. True when it was. */
 export async function composeSendLater(input: object, machine: string | null, taken: string | null = null): Promise<boolean> {

@@ -78,8 +78,8 @@ export interface ComposeDialogProps {
    * tour), or the words could not be kept: the dialog stays open until the answer.
    */
   onSending?: (sending: ComposeSending) => void;
-  /** The Send of a dialog that closed did not go: why, in the dialog's own words. */
-  onRefused?: (reason: string) => void;
+  /** The Send of a dialog that closed did not go: why, in the dialog's own words, and its draft's `updated_at` by then. */
+  onRefused?: (reason: string, saved: string | null) => void;
   /** Closed with its Send (`onSending`): mounted with everything it holds, drawn as nothing. False again: reopened. */
   away?: boolean;
   onSaved: (draft: DraftView) => void;

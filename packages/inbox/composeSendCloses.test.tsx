@@ -431,6 +431,20 @@ test.skipIf(!hasDom)('Send later goes with its own message: refused and reopened
   press(toastAction());
   await until(() => dialog() !== null, 'the dialog again');
   expect(laterArmedAt('compose')).toBe(at);
+  // Taken back, and refused again: another New message's time is not this one's.
+  act(() => laterDisarm('compose'));
+  answerSend = () => refused('session_not_live', 'gone');
+  pressSend();
+  await until(() => toastAction()?.textContent === 'Reopen', 'the refusal of a Send with no time');
+  await openCompose();
+  act(() => laterArm('compose', at));
+  escape();
+  await until(() => toastAction()?.textContent === 'Reopen', 'the refusal again');
+  press(toastAction());
+  await until(() => dialog() !== null, 'the dialog again');
+  expect(laterArmedAt('compose')).toBeNull();
+  sends = [];
+  act(() => laterArm('compose', at));
   // Taken: scheduled, with no "on its way" and no draft left.
   refuseLater = null;
   pressSend();
@@ -676,6 +690,40 @@ test.skipIf(!hasDom)('a New message closed with words while a refusal waits: "Dr
   expect(toastAction()?.textContent).toBe('Reopen');
   closeToast();
   await until(() => toast()?.includes('First reason.') === true, 'the refusal');
+});
+
+test.skipIf(!hasDom)('Escape in the moment after Send, a draft opened and not changed: the refusal is still told, and the draft is still in the list', async () => {
+  const id = await keepDraft('An older idea.', 'ses_a');
+  answerSend = () => refused('agent_unavailable', 'First reason.');
+  await renderApp();
+  await until(() => host!.querySelector('[data-drafts-nav]') !== null, 'Drafts');
+  await openDraftRow();
+  await until(() => inDialog('[data-compose-to="ses_a"]') !== null, 'To read');
+  pressSend();
+  escape();
+  await until(() => toastAction()?.textContent === 'Reopen', 'the refusal');
+  expect(dialog()).toBeNull();
+  await until(() => host!.querySelector(`[data-draft-id="${id}"]`) !== null, 'the draft row');
+});
+
+test.skipIf(!hasDom)('words added between Send and the close are on the draft too once it is refused, and its row still opens the message as it was', async () => {
+  launch = STARTS();
+  answerSend = () => refused('agent_unavailable', 'First reason.');
+  const saving = gate();
+  await renderApp();
+  await openCompose();
+  await pickStart();
+  slowDrafts = saving.answer;
+  type('Tidy the readme.');
+  pressSend();
+  await until(async () => (await drafts()).length === 1, 'the draft');
+  type('Tidy the readme. And the licence.');
+  saving.open(null);
+  await until(() => toastAction()?.textContent === 'Reopen', 'the refusal');
+  expect(sends[0]!.body).toBe('Tidy the readme.');
+  expect((await drafts()).map((d) => d.body)).toEqual(['Tidy the readme. And the licence.']);
+  await openDraftRow();
+  expect(inDialog('[data-compose-to="start"]')).not.toBeNull();
 });
 
 test.skipIf(!hasDom)('a reaction made while a refusal is on screen: Z takes it back, as the window says, and the refusal is there again', async () => {

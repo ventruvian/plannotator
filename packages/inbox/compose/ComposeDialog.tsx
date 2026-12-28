@@ -495,7 +495,6 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const [nameHolder, setNameHolder] = useState<ThreadNameHolder | null>(null);
   const [conflict, setConflict] = useState<DraftView | null>(null);
   const [busy, setBusy] = useState<null | 'send' | 'save' | 'delete'>(null);
-  const leaving = useLeavesWithSend(props, busy !== null, error ?? nameError); // New message closes as its Send goes.
 
   // A phone's To sheet takes the row, status and Cancel with it: no microphone stays open behind it. Choosing an agent
   // is part of writing, so To ends a take and keeps what was said; a take already on its way isn't a recording, and its
@@ -615,6 +614,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const dirty = isDirty({ body, session: viaAssistant ? ASSISTANT_DRAFT_TO.session : chosen, files: uploadIds, threadName, board: boardRequest, startIn: startsIn.kept, coordinator: co.kept }, saved, draft !== null) || files.uploading;
   // A draft from the first key: saved after a pause in typing, and as the page hides or goes (composeAutosave.ts).
   const autosave = useComposeAutosave({ id: draftId.current, opened: request.draft?.updated_at ?? null, fresh: !request.draft, keeps: keepsDrafts, unsaved: dirty && !away, empty, ready: !files.uploading && busy === null && !conflict && body.length <= INBOX_DRAFT_BODY_MAX, written: [body, threadName, uploadIds.join(','), viaAssistant ? ASSISTANT_DRAFT_TO.host : (chosen ?? ''), boardRequest, startsIn.kept ?? '', co.kept].join('\u0000'), input: (base) => draftInput(base), onDraft: (held) => (setDraft(held), setError((said) => (said === saveError.current ? null : said))) });
+  const leaving = useLeavesWithSend(props, busy !== null, error ?? nameError, { added: isDirty({ ...saved, body, files: uploadIds, threadName }, saved, true), keep: autosave.keep, base: autosave.base });
   const projectName = current?.name ?? null;
 
   // ── the dialog ──
@@ -643,6 +643,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     const held = takeHeldKeys(); if (held) setBody((was) => was + held);
   }, [away]);
 
+  const closesWithSend = !!props.onSending && keepsDrafts && !viaAssistant && !co.on; // New message closes as its Send goes.
   const requestClose = () => {
     if (trustInfoOpen) {
       setTrustInfo(false);
@@ -657,6 +658,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       setReviewMenu(false);
       return;
     }
+    if (busy === 'send' && closesWithSend) return; // It closes in a moment, and is told how the Send ends.
     // Something written that was not saved: keep it as a draft and close, with no question (approval
     // "inbox-compose-escape-keeps"). A failed save keeps compose open and says why, so the words are never lost.
     // An empty compose (a draft emptied too) is never kept, so it just closes; a reopened draft emptied this way stays
@@ -737,7 +739,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     try {
       // A save on its way lands first: the Send takes the draft the Inbox holds (none once deleted), and none lands after.
       // New message then closes as its Send goes (composeAway.ts): only once its words are safe in that draft.
-      const closes = !!props.onSending && keepsDrafts && !viaAssistant && !co.on && (await autosave.keep());
+      const closes = closesWithSend && (await autosave.keep());
       await autosave.settle();
       const draft = autosave.mayHold() ? { id: draftId.current } : null;
       // The skills the words reference go with the message as one block at its end, as New message's do (skills.ts).

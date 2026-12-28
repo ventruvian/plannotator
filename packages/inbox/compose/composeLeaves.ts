@@ -4,15 +4,20 @@ import type { ComposeSending } from './composeAway';
 import { putBackComposeLater, takeComposeLater } from './composeLater';
 import type { ComposeDialogProps } from './dialogProps';
 
-/** `said`: what the Send's refusal put in the dialog, for the window's toast. */
-export function useLeavesWithSend(props: Pick<ComposeDialogProps, 'away' | 'onSending' | 'onRefused'>, busy: boolean, said: string | null) {
+/**
+ * `said`: what the Send's refusal put in the dialog, for the window's toast. `draft`: whether something was `added`
+ * after Send that the draft does not hold; `keep` saves it, and `base` is the draft as it was last saved.
+ */
+export function useLeavesWithSend(props: Pick<ComposeDialogProps, 'away' | 'onSending' | 'onRefused'>, busy: boolean, said: string | null, draft: { added: boolean; keep: (added: true) => Promise<unknown>; base: () => string | null }) {
   /** Set once it closed: the time its Send was to go at, and that the Send is not answered yet. */
   const left = useRef<{ at: string | null; waits: boolean } | null>(null);
   const away = props.away === true;
   useEffect(() => {
     if (!away || busy || !left.current?.waits) return;
     left.current.waits = false;
-    props.onRefused?.(said ?? 'The message was not sent. Send again to retry.');
+    const tell = () => props.onRefused?.(said ?? 'The message was not sent. Send again to retry.', draft.base());
+    if (draft.added) void draft.keep(true).then(tell);
+    else tell();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [away, busy]);
   return {
@@ -25,7 +30,8 @@ export function useLeavesWithSend(props: Pick<ComposeDialogProps, 'away' | 'onSe
     },
     /** As the dialog is drawn: whether it was closed before, with its time picked again. */
     reopened: (): boolean => {
-      if (left.current?.at) putBackComposeLater(left.current.at);
+      // With no time of its own, one picked in another New message meanwhile is not this one's.
+      if (left.current) putBackComposeLater(left.current.at);
       return left.current !== null;
     },
   };
