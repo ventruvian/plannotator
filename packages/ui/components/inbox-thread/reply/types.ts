@@ -431,10 +431,12 @@ export interface TagOption {
  */
 export interface FieldTags {
   options: readonly TagOption[];
-  /** The sessions the text still tags, in order, every time they change. */
-  onChange: (ids: readonly string[]) => void;
+  /** The sessions the text still tags, in order, every time they change, and the label each has in the text. */
+  onChange: (ids: readonly string[], labels: ReadonlyMap<string, string>) => void;
   /** The sessions a kept draft's words tag: tagged again while their `@label` stands in the words. */
   restore?: readonly string[];
+  /** The label each of them has in those words, by session: its own can have changed since. Absent: its label now. */
+  restoreLabels?: ReadonlyMap<string, string>;
   /** Sessions the text still names that get nothing (New message: taken out of To): their names are drawn as plain words. */
   plain?: ReadonlySet<string>;
   /** The one line under the field while the text tags an agent that does not own the thread. Absent: the Notes part. */

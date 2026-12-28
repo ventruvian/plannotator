@@ -80,10 +80,18 @@ export interface MentionSource {
    * occupying space.
    */
   readonly tokenClassName?: string;
-  /** Fires on every text change with the ids whose token still survives in the body. */
-  readonly onMentionsChange?: (ids: readonly string[]) => void;
+  /**
+   * Fires on every text change with the ids whose token still survives in the body, and the same survivors as people,
+   * each with the label its token has there.
+   */
+  readonly onMentionsChange?: (ids: readonly string[], mentions: readonly MentionPerson[]) => void;
   /** Ids the words tag that came back with them (a kept draft): tagged again while their token stands in the body. */
   readonly restoreIds?: readonly string[];
+  /**
+   * The label a restored id's token has in the body, by id, for people whose label can change while the words wait (a
+   * session's name): that one is tagged again by the label written then. Absent, or an id without one: by its label now.
+   */
+  readonly restoreLabels?: ReadonlyMap<string, string>;
   /**
    * Which kinds of people this composer offers. Absent → users only,
    * as before (an agent is not taggable in a host's comments by default). A

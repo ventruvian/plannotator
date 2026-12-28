@@ -30,6 +30,8 @@ export function useStartsIn(
   draft: (Pick<InboxDraft, 'start_in' | 'start_place'> & Partial<Pick<InboxDraft, 'project'>>) | null | undefined,
   phone: boolean,
   running = false,
+  /** Another agent is in the new session's place for now ("Send to X instead"): its picks wait for it. */
+  away = false,
 ) {
   const [picked, setPicked] = useState<InboxStartIn | null>(draft?.start_in ?? null);
   const [place, setPlace] = useState<InboxDraftStartPlace | null>(draft?.start_place ?? null);
@@ -45,8 +47,9 @@ export function useStartsIn(
   // The agent or computer changed to one that can't use the pick (its block read), or To is a running session now:
   // the setting stands again.
   useEffect(() => {
+    if (away) return;
     if (picked && ((!start && running) || (block && !startInUsable(block, start!.agent, picked)))) setPicked(null);
-  }, [start?.agent, block, picked, running, !start]);
+  }, [start?.agent, block, picked, running, away, !start]);
   const chosen: InboxStartIn = start && usable ? picked! : start ? startInDefault(block, start.agent) : 'inbox';
   // A place is that runtime's, in that project on that computer: To moved anywhere else, by any path (a running
   // session between included), or another runtime chosen, it is dropped. A draft's place holds only for the draft's
@@ -55,6 +58,7 @@ export function useStartsIn(
   const placedFor = useRef<string | null>(null);
   const draftProject = useRef<string | null>(draft?.start_place ? (draft.project?.id ?? '') : null);
   useEffect(() => {
+    if (away) return;
     if (!place) placedFor.current = draftProject.current = null;
     else if (placedFor.current !== null) {
       if (placedFor.current !== where) setPlace(null);
@@ -63,7 +67,7 @@ export function useStartsIn(
       else placedFor.current = where;
       draftProject.current = null;
     }
-  }, [where, place]);
+  }, [where, place, away]);
   useEffect(() => {
     if (place && start?.block && !startPlaceFor(place, chosen)) setPlace(null);
   }, [place, chosen, !!start?.block]);

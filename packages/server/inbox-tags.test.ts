@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import type { InboxListRow, InboxThread } from "@plannotator/core/inbox-types";
 import {
+  INBOX_ADDED_INSTRUCTION,
   INBOX_SESSION_LIVE_MS,
   INBOX_BRIDGE_EVENT_PATH,
   INBOX_BRIDGE_POLL_PATH,
@@ -668,5 +669,51 @@ describe("the Pi and OpenCode wake (agent-link) for a reply that tags", () => {
       sessions: { session: string }[];
     };
     expect(taggable.sessions.map((s) => s.session)).not.toContain("perm:ses-owner");
+  });
+});
+
+describe("tags in a New message, Swarm off", () => {
+  const start = async () => {
+    const { server, project, infra } = await setup();
+    await poll(server, "ses-claude", "claude-code", project);
+    await poll(server, "ses-pi", "pi", infra);
+    const send = (key: string, body: string, tags: unknown) =>
+      fetch(`${base(server)}/api/inbox/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ serverSession: server.serverSession, to: { host: "claude-code", session: "ses-claude" }, body, idempotency_key: key, tags }),
+      });
+    /** The words the agent is handed. */
+    const wake = async (session: string, host: string, root: string) => inboxWakeText((await poll(server, session, host, root))[0]!);
+    return { server, project, infra, send, wake };
+  };
+  const PI = { host: "pi", session: "ses-pi", label: "Pi" };
+
+  test("an agent the words name is asked, or added to the thread, as in a reply", async () => {
+    const { server, project, infra, send, wake } = await start();
+    const asked = (await (await send("k1", "Plan the export. @Pi which formats?", [PI])).json()) as { thread_id: string };
+    expect((await thread(server, asked.thread_id)).messages[0]!.tags).toEqual([{ ...PI, wakes: true }]);
+    expect(await wake("ses-pi", "pi", infra)).toContain(INBOX_TAGGED_INSTRUCTION);
+    expect(await wake("ses-claude", "claude-code", project)).toContain(inboxAlsoTaggedLine(["Pi"]));
+    await delivered(server, "ses-pi", "pi", asked.thread_id);
+    const added = (await (await send("k2", "Split the export with @Pi", [{ ...PI, mode: "add" }])).json()) as { thread_id: string };
+    expect((await thread(server, added.thread_id)).messages[0]!.tags).toEqual([{ ...PI, wakes: true, joined: true }]);
+    expect(await wake("ses-pi", "pi", infra)).toContain(INBOX_ADDED_INSTRUCTION);
+  });
+
+  test("one the words don't name is refused, and so is a hand-off: nothing is written", async () => {
+    const { server, send } = await start();
+    for (const [key, body, tag] of [
+      ["k1", "Plan the export.", PI],
+      ["k2", "Plan the export with Pi.", PI],
+      ["k3", "Plan the export. @Pi which formats?", { host: "pi", session: "ses-pi" }],
+      ["k4", "@Pi take it.", { ...PI, mode: "handoff" }],
+    ] as const) {
+      const refused = await send(key, body, [tag]);
+      expect(refused.status).toBe(422);
+      expect(await refused.json()).toMatchObject({ code: "validation_error" });
+    }
+    const list = (await (await fetch(`${base(server)}/api/inbox/threads`)).json()) as { sections: { threads: InboxListRow[] }[] };
+    expect(list.sections.flatMap((s) => s.threads)).toEqual([]);
   });
 });

@@ -208,7 +208,16 @@ export interface TagModeLine {
   links: { mode: TagMode; label: string }[];
 }
 
-export function tagModeLine(tagged: readonly TagOption[], chosen: TagMode): TagModeLine | null {
+/** What the line calls the mode that gives the words to the one agent tagged. */
+export interface TagHandOffWords {
+  lead: string;
+  link: (label: string) => string;
+}
+
+const REPLY_HAND_OFF: TagHandOffWords = { lead: 'Hands this thread to', link: () => 'Hand off instead' };
+
+/** `handOff`: New message's words for that mode, where there is no thread yet to hand on. Absent: a reply's. */
+export function tagModeLine(tagged: readonly TagOption[], chosen: TagMode, handOff: TagHandOffWords = REPLY_HAND_OFF): TagModeLine | null {
   const others = tagged.filter((t) => !t.owner);
   if (others.length === 0) return null;
   const names = shortNamesList(others.map((t) => t.label));
@@ -216,7 +225,7 @@ export function tagModeLine(tagged: readonly TagOption[], chosen: TagMode): TagM
   const canHandOff = canAdd && others.length === 1;
   const mode = effectiveTagMode(tagged, chosen);
   if (mode === 'add') return { mode, lead: 'Adds', names, after: ' to this thread', links: [{ mode: 'ask', label: 'Ask instead' }] };
-  if (mode === 'handoff') return { mode, lead: 'Hands this thread to', names, after: '', links: [{ mode: 'ask', label: 'Ask instead' }] };
+  if (mode === 'handoff') return { mode, lead: handOff.lead, names, after: '', links: [{ mode: 'ask', label: 'Ask instead' }] };
   const asleep = others.filter((t) => !t.wakes);
   const after =
     asleep.length === 0
@@ -227,7 +236,7 @@ export function tagModeLine(tagged: readonly TagOption[], chosen: TagMode): TagM
     lead: 'Asks',
     names,
     after,
-    links: [...(canAdd ? [{ mode: 'add' as const, label: 'Add instead' }] : []), ...(canHandOff ? [{ mode: 'handoff' as const, label: 'Hand off instead' }] : [])],
+    links: [...(canAdd ? [{ mode: 'add' as const, label: 'Add instead' }] : []), ...(canHandOff ? [{ mode: 'handoff' as const, label: handOff.link(names) }] : [])],
   };
 }
 

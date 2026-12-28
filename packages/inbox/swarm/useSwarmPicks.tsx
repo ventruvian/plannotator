@@ -1,43 +1,58 @@
 import { cloneElement, isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactElement, type ReactNode, type RefObject } from 'react';
+import type { FieldTags } from '@plannotator/ui/components/inbox-thread/reply';
 import { Icon } from '../icons';
 import { hostLabel, type ComposeStart, type ComposeTarget } from '../compose/model';
 import { toNamedWords, toSessionWords, toStartWords } from '../compose/toName';
 import { AgentPill } from '../components/AgentPill';
+import { TagModeNote } from '../components/TagPicker';
 import { Tip } from '../components/Tip';
 import { ToPicker } from '../compose/ToPicker';
 import { PhoneToSheet } from '../compose/PhoneToSheet';
 import { agentsPickable, findToSession, type ToMachine } from '../compose/toMachines';
 import type { StartThreadInput } from '../api';
+import type { TagHandOffWords } from '../tags';
 import { SwarmBadge } from './SwarmBadge';
 import { SWARM_TO_MARKS_DESK, SwarmToButton } from './SwarmToButton';
 import { carriesSwarm, swarmWordsFor } from './swarmSkillWords';
 import { useSwarmTip } from './useSwarmTip';
 
-const NO_IDS: readonly string[] = [];
 const NOBODY: ReadonlySet<string> = new Set();
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+const NO_PICKS: SwarmPick[] = [];
+/** A reply's Hand off in New message, which has no thread yet to hand on: the agent takes To's place. */
+const SEND_INSTEAD: TagHandOffWords = { lead: 'Sends to', link: (label) => `Send to ${label} instead` };
 
-/** One more agent in New message's To: the session and the computer it is on (To's machine key). */
+/** One more agent a New message goes to: the session, the computer it is on (To's machine key), and `mode` `add` for one named with `@` that joins the thread, as a reply's Add. */
 export interface SwarmPick {
   target: ComposeTarget;
   machineKey: string;
+  mode?: 'add';
 }
 
-/** New message's other agents as Send carries them: each `{ host, session }`, with `machine` when it runs on another computer than the thread's, and `label` when the words name it (`named`: `@label`). */
+/** New message's other agents as Send carries them: each `{ host, session }`, with `machine` when it runs on another computer than the thread's, `label` when the words name it (`named`: `@label`), and its `mode`. */
 export function swarmPickTags(picks: readonly SwarmPick[], machines: readonly ToMachine[], threadMachine: string | null, selfId: string | null, named?: ReadonlyMap<string, string>): NonNullable<StartThreadInput['tags']> {
   return picks.map((p) => {
     const on = machines.find((m) => m.key === p.machineKey)?.machine ?? null;
     // The thread's own computer needs no `machine`; this computer, seen from a linked one, is named by its id.
     const machine = on === threadMachine ? null : (on ?? selfId);
     const label = named?.get(p.target.session);
-    return { host: p.target.host, session: p.target.session, ...(label ? { label } : {}), ...(machine ? { machine } : {}) };
+    return { host: p.target.host, session: p.target.session, ...(label ? { label } : {}), ...(machine ? { machine } : {}), ...(p.mode ? { mode: p.mode } : {}) };
   });
 }
 
 /**
- * New message's other agents and the Swarm badge (docs/agent-guides/inbox-swarm.md, "Starting a swarm"), while Swarm
- * is on (swarmOn.ts; off, ComposeDialog draws none of this). After the first pick a `+` (Add an agent) opens the same
- * picker over every computer To reaches (an agent on a linked computer works in the thread too), each picked row
- * checked; a pick adds or removes an agent. The `+` stays however many are in To (the owner, 2026-12-08), disabled with
+ * New message's other agents: those the words name with `@` (compose/useComposeTags.ts), Swarm on or off, and, while
+ * Swarm is on (swarmOn.ts), those added with a `+` and the Swarm badge (docs/agent-guides/inbox-swarm.md, "Starting a
+ * swarm").
+ *
+ * What a named agent gets is the reply box's own choice, in the reply box's own line under the words (`note`): asked,
+ * To stays as it is; added, it stands in To; "Send to X instead", for one agent, puts it in To's place (`instead`,
+ * ComposeDialog's) until Ask instead, or until To is chosen by hand. One choice for all of them, kept in no draft. While
+ * the words carry `/swarm` each one is a member, added with no choice. To's own list wins over the names: an agent taken
+ * out there gets nothing, and its name is plain words (`plain`).
+ *
+ * With Swarm on, after the first pick a `+` (Add an agent) opens the same picker over every computer To reaches (an
+ * agent on a linked computer works in the thread too), each picked row checked; a pick adds or removes an agent. The `+` stays however many are in To (the owner, 2026-12-08), disabled with
  * a Tip saying why while no other agent is running. With a second agent in To a computer's To is one button on one line
  * (`deskTo`, the owner 2026-12-07: "just stack the icons staggered like on top of each other slightly"): the agents'
  * marks stacked, "N agents", a Tip naming them; it opens the same list, where taking out To's first makes the next one
@@ -58,8 +73,10 @@ export function swarmPickTags(picks: readonly SwarmPick[], machines: readonly To
 export function useSwarmPicks(input: {
   /** A session's name as To names it (compose/sessionNames.tsx `useSessionNames`, New message's own). */
   nameOf: (target: ComposeTarget) => string | null;
-  /** Swarm is on (swarmOn.ts); off, nothing is drawn and Send adds nothing. */
+  /** This message takes other agents (not New review, not the tour); off, nothing is drawn and Send adds nothing. */
   on: boolean;
+  /** Swarm is on (swarmOn.ts): the `+` and the badge. Off, only the agents named in the words are added here. */
+  swarm: boolean;
   /** New message's Coordinator is ticked: drawn and sent as off, the other agents kept for when it is unticked. */
   held?: boolean;
   /** The first pick in To, if it is a running session (and the linked computer's name it is on, if it is). */
@@ -78,10 +95,10 @@ export function useSwarmPicks(input: {
   /** The words being written, and how to change them (the badge's press). */
   words: string;
   setWords: (change: (words: string) => string) => void;
-  /** The agents the words name with `@` (compose/useComposeTags.ts): in To beside the first while they do. */
-  tagged?: readonly string[];
-  /** The names the words have for them. */
-  labels?: ReadonlyMap<string, string>;
+  /** The agents the words name with `@` (compose/useComposeTags.ts), each with the name it has there. */
+  tagged?: ReadonlyMap<string, string>;
+  /** "Send to X instead": the session it put in To (`first` is that one then), and the one of To's own that waits. */
+  instead?: { session: string | null; own: string | null; set: (session: string | null) => void };
   /** A phone's one list is To's own too: the row To names (or a start's key), To's own picks, and what To can start where. */
   to: { selected: string | null; start: (start: ComposeStart) => void; pick: (target: ComposeTarget) => void; launch: ComponentProps<typeof PhoneToSheet>['start']; ref?: RefObject<HTMLButtonElement | null> };
 }) {
@@ -90,10 +107,13 @@ export function useSwarmPicks(input: {
   /** Named in the words and taken out of To's list since: out while the name stands. */
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(NOBODY);
   const [open, setOpen] = useState(false);
+  /** "Add instead", for every agent named (a reply's `tagMode`). */
+  const [adds, setAdds] = useState(false);
   const firstSession = input.first?.session ?? null;
   const keeps = input.on && (!!input.first || !!input.starting);
   const anchor = keeps && !input.held;
-  const on = carriesSwarm(input.words);
+  const on = input.swarm && carriesSwarm(input.words);
+  const instead = input.instead?.session ?? null;
 
   // To emptied, or its pick is one of the others now: that one leaves the others.
   useEffect(() => {
@@ -103,39 +123,53 @@ export function useSwarmPicks(input: {
     });
   }, [firstSession, keeps]);
 
-  const tagged = input.tagged ?? NO_IDS;
+  const tagged = input.tagged ?? NO_NAMES;
   // Another agent chosen in To in this one's place: out, though its name stands. Chosen again, it is in.
   const [was, setWas] = useState(firstSession);
-  if (firstSession !== was && (firstSession || input.starting)) {
+  if (!instead && firstSession !== was && (firstSession || input.starting)) {
     setWas(firstSession);
-    if ((was && tagged.includes(was)) || (firstSession && leftOut.has(firstSession))) setLeftOut((had) => new Set([...had, ...(was && tagged.includes(was) ? [was] : [])].filter((id) => id !== firstSession)));
+    if ((was && tagged.has(was)) || (firstSession && leftOut.has(firstSession))) setLeftOut((had) => new Set([...had, ...(was && tagged.has(was) ? [was] : [])].filter((id) => id !== firstSession)));
   }
   // The name gone, a new `@` pick of that agent adds it again.
   useEffect(() => {
     if (!anchor) return; // Coordinator ticked, say: the names stand and come back.
-    setLeftOut((had) => ([...had].every((id) => tagged.includes(id)) ? had : new Set([...had].filter((id) => tagged.includes(id)))));
+    setLeftOut((had) => ([...had].every((id) => tagged.has(id)) ? had : new Set([...had].filter((id) => tagged.has(id)))));
   }, [tagged, anchor]);
   // One that ends stays in To as an added one does: the Send says what became of it.
   const seen = useRef(new Map<string, SwarmPick>()).current;
-  const picks = useMemo<SwarmPick[]>(() => {
-    if (!keeps) return added;
-    const named = tagged.filter((id) => id !== firstSession && !leftOut.has(id) && !added.some((p) => p.target.session === id)).flatMap((id) => {
+  /** To's own that "Send to X instead" put aside: named too, it gets nothing until it is back. */
+  const aside = instead ? (input.instead?.own ?? null) : null;
+  const byHand = input.swarm ? added : NO_PICKS;
+  /** Named in the words, and neither in To by hand nor taken out there. */
+  const named = useMemo<SwarmPick[]>(() => {
+    if (!keeps) return NO_PICKS;
+    return [...tagged.keys()].filter((id) => id !== firstSession && id !== aside && !leftOut.has(id) && !byHand.some((p) => p.target.session === id)).flatMap((id) => {
       const found = findToSession(input.machines, id) ?? seen.get(id);
       if (found) seen.set(id, found);
       return found ?? [];
     });
-    return named.length > 0 ? [...added, ...named] : added;
-  }, [added, tagged, leftOut, firstSession, keeps, input.machines]);
+  }, [byHand, tagged, leftOut, firstSession, aside, keeps, input.machines]);
+  /** The named ones are in To: added, or members of the swarm the words start. */
+  const joins = adds || on;
+  /** The other agents in To, and the ones only asked. */
+  const picks = useMemo<SwarmPick[]>(() => (joins && named.length > 0 ? [...byHand, ...named.map((p) => ({ ...p, mode: 'add' as const }))] : byHand), [byHand, named, joins]);
+  const asked = joins ? NO_PICKS : named;
+  // The choice goes with the last agent it was for, as a reply's does.
+  useEffect(() => {
+    if (anchor && adds && named.length === 0) setAdds(false);
+  }, [anchor, adds, named]);
   const leave = (session: string) => {
-    if (tagged.includes(session)) setLeftOut((was) => new Set([...was, session]));
+    if (tagged.has(session)) setLeftOut((was) => new Set([...was, session]));
   };
+  /** Named in the words, and gets nothing now. */
+  const plain = useMemo(() => (aside && tagged.has(aside) && !byHand.some((p) => p.target.session === aside) ? new Set([...leftOut, aside]) : leftOut), [leftOut, aside, tagged, byHand]);
 
   // The Gather once for a second agent added, and once for a new agent being started; then the badge rests. A phone's
   // To list changes its one agent too (a new session among them): only a second agent plays it there.
   const [highlight, setHighlight] = useState(0);
   const had = useRef({ several: false, starting: false });
   const several = picks.length > 0;
-  const starting = anchor && !!input.starting && !input.phone;
+  const starting = anchor && input.swarm && !!input.starting && !input.phone;
   // Before paint, so the badge never shows a frame of rest before its Gather.
   useLayoutEffect(() => {
     const before = had.current;
@@ -171,11 +205,13 @@ export function useSwarmPicks(input: {
       return leave(target.session);
     }
     setLeftOut((was) => (was.has(target.session) ? new Set([...was].filter((id) => id !== target.session)) : was));
-    if (!tagged.includes(target.session)) setPicks((was) => [...was, { target, machineKey }]);
+    if (!joins || !tagged.has(target.session)) setPicks((was) => [...was, { target, machineKey }]);
   };
   const toggle = (target: ComposeTarget, machine: string | null) => {
     // Several in To (one button for them all): To's own first taken out, the next is To.
     if (target.session === firstSession) promote();
+    // Swarm off, nobody is added by hand: another agent is To in the first one's place, as in To's own list.
+    else if (!input.swarm && !checked.has(target.session)) input.to.pick(target);
     else flip(target, machine);
     setOpen(false);
     input.after();
@@ -189,23 +225,44 @@ export function useSwarmPicks(input: {
     if (wasOpen.current && !open) setGathered(highlight);
     wasOpen.current = open;
   }, [open, highlight]);
-  const tip = useSwarmTip(anchor && highlight > 0 && (!input.phone || open), on);
+  const tip = useSwarmTip(anchor && input.swarm && highlight > 0 && (!input.phone || open), on);
   const asIs = (pill: ReactNode) => pill;
-  if (!anchor) return { row: null, phoneTo: asIs, deskTo: asIs, picker: null, send: {}, picks, leftOut, on: false };
+  /** What Send adds to the new thread. */
+  const others = [...picks, ...asked];
+  const send: Pick<StartThreadInput, 'tags'> = anchor && others.length > 0 ? { tags: swarmPickTags(others, input.machines, input.threadMachine, input.selfId, tagged) } : {};
+  const chosen = new Set([...named.map((p) => p.target.session), ...(instead ? [instead] : [])]);
+  /** The reply box's line, for the agents named that are not in To by hand. None while the badge is on: each is a member. */
+  const note: NonNullable<FieldTags['note']> = ({ id, tagged: options, focusField }) =>
+    anchor && !on ? (
+      <TagModeNote
+        id={id}
+        tagged={options.filter((o) => chosen.has(o.id))}
+        mode={instead ? 'handoff' : adds ? 'add' : 'ask'}
+        handOff={SEND_INSTEAD}
+        onMode={(mode) => {
+          setAdds(mode === 'add');
+          input.instead?.set(mode === 'handoff' ? (named[0]?.target.session ?? null) : null);
+          focusField(); // The link pressed is gone, as in a reply.
+        }}
+      />
+    ) : null;
+  const said = { send, note, plain, leave, picks, beside: others.map((p) => p.target) };
+  // Swarm off and nobody added: To is its own button and list.
+  if (!anchor || (!input.swarm && picks.length === 0)) return { row: null, phoneTo: asIs, deskTo: asIs, picker: null, on: false, ...said };
 
   // Add an agent stays beside To however many are in it (the owner, 2026-12-08: "I just always want the ability to add
   // agents. Especially when I start swarming, the plus button goes away"): it was drawn only while To had one agent.
   // With no other agent to pick it stays, disabled, and its Tip says why. Disabled by `aria-disabled`, never `disabled`:
   // it keeps focus, so a keyboard or a screen reader reaches it and hears why; a press does nothing.
-  const others = [...ready].some((session) => session !== firstSession && !checked.has(session));
-  const off = !others && !open;
-  const add = (
-    <Tip content={others ? null : 'No other agent is running.'}>
+  const more = [...ready].some((session) => session !== firstSession && !checked.has(session));
+  const off = !more && !open;
+  const add = input.swarm && (
+    <Tip content={more ? null : 'No other agent is running.'}>
       <button
         type="button"
         className="ib-swarm-add"
         data-compose-add-agent=""
-        aria-label={others ? 'Add an agent' : 'Add an agent. No other agent is running.'}
+        aria-label={more ? 'Add an agent' : 'Add an agent. No other agent is running.'}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-disabled={off ? 'true' : undefined}
@@ -219,7 +276,7 @@ export function useSwarmPicks(input: {
       </button>
     </Tip>
   );
-  const badge = (
+  const badge = input.swarm && (
     <span className="ib-swarm-end">
       <SwarmBadge
         on={on}
@@ -248,6 +305,7 @@ export function useSwarmPicks(input: {
       input.to.pick(target);
       return input.after();
     }
+    if (!input.swarm) return toggle(target, machine);
     if (target.session !== firstSession) return flip(target, machine);
     promote();
   };
@@ -285,13 +343,13 @@ export function useSwarmPicks(input: {
       </span>
     );
     if (picks.length === 0) return who(button);
-    const said = (target: ComposeTarget, machineKey: string) => {
+    const namedAs = (target: ComposeTarget, machineKey: string) => {
       const name = input.nameOf(target);
       const words = toNamedWords(target, name, machineNameOf(machineKey));
       return { name: name ?? `${hostLabel(target.host, target.runtime)} · ${target.project.name}`, words };
     };
-    const first = input.first ? said(input.first.target, input.first.machineKey) : { name: `New ${input.starting?.name ?? ''} session`, words: toStartWords(input.starting?.name ?? '') };
-    const all = [first, ...picks.map((p) => said(p.target, p.machineKey))];
+    const first = input.first ? namedAs(input.first.target, input.first.machineKey) : { name: `New ${input.starting?.name ?? ''} session`, words: toStartWords(input.starting?.name ?? '') };
+    const all = [first, ...picks.map((p) => namedAs(p.target, p.machineKey))];
     const marks = [
       input.first ? { host: input.first.target.host, agent: input.first.target.session, key: 'to' } : { host: input.starting?.host ?? '', agent: null, key: 'to' },
       ...picks.map((p) => ({ host: p.target.host, agent: p.target.session, key: p.target.session })),
@@ -365,7 +423,5 @@ export function useSwarmPicks(input: {
   ) : (
     open && <ToPicker groups={[]} selected={firstSession} checked={checked} home={input.home} phone={false} onPick={toggle} onClose={closeStack} machines={machines} opensOn={opensOn} />
   );
-  /** What Send adds to the new thread. */
-  const send: Pick<StartThreadInput, 'tags'> = picks.length > 0 ? { tags: swarmPickTags(picks, input.machines, input.threadMachine, input.selfId, input.labels) } : {};
-  return { row, phoneTo, deskTo, picker, send, picks, leftOut, on };
+  return { row, phoneTo, deskTo, picker, on, ...said };
 }

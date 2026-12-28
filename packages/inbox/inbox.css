@@ -5459,6 +5459,8 @@ dialog.ib-cp:not([data-phone]) .ib-state.ib-cp-trustask { left: auto; right: 12p
 .pn-inbox .ib-cp-field .ib-rtext, .pn-inbox .ib-cp-field .ib-rmirror { min-height: 150px; max-height: 320px; font-size: var(--ib-fs-15, 15px); line-height: 1.6; padding: 0; }
 :root.light .ib-cp-field .ib-rtext::placeholder { color: color-mix(in oklab, var(--muted-foreground) 80%, transparent); }
 .ib-cp-field [data-skill-human-only-notice] { padding: 6px 0 0; }
+/* What Send does with the agents the words name (.ib-tg-mode, below): on the words' own edge, for the field has no padding here. */
+.ib-cp-field .ib-tg-mode { padding: 6px 0 0; }
 .ib-cp-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; margin-top: 10px; }
 .ib-cp-file { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); min-width: 0; }
 .ib-cp-file .ib-fi { width: 30px; height: 30px; border-radius: 7px; background: var(--muted); display: flex; align-items: center; justify-content: center; color: var(--muted-foreground); flex: none; overflow: hidden; }

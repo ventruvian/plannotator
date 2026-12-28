@@ -633,7 +633,7 @@ import { createInboxBranchService } from "./inbox-branch-service";
 import { inboxFarBranchReviewRow } from "@plannotator/core/inbox-branch-reports";
 import { runtime as gitRuntime } from "./git";
 import { isInboxBoardSeq, readInboxBoardSeen, writeInboxBoardSeen } from "@plannotator/shared/inbox/board-seen";
-import { createInboxTagsRoute } from "./inbox-tags";
+import { createInboxTagsRoute, tagsByMode } from "./inbox-tags";
 import { createInboxFarTags, FAR_DELIVERED_ROUTE, FAR_WAKES_WAIT_MS, farWakeKey, farWakeOfKey } from "./inbox-far-tags";
 import { farSendMessage } from "./inbox-far-send";
 import { createInboxFarWakes, type FarWake } from "./inbox-far-wakes";
@@ -6335,25 +6335,8 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
   ): { tags: InboxTag[]; handoff?: NonNullable<Parameters<typeof store.sendReply>[1]["handoff"]> } => {
     // A tag naming a session on another linked computer is resolved against that computer's agents (inbox-far-tags.ts).
     const resolved = farTags.targets(value, (near) => live.tagTargets(near, true), true);
-    const list = value as Record<string, unknown>[];
-    const modeOf = (session: string) => {
-      const mode = list.find((item) => item && item.session === session)?.mode;
-      if (mode === undefined || mode === null || mode === "ask") return "ask";
-      if (mode === "add" || mode === "handoff") return mode;
-      throw new InboxError("validation_error", "tags: mode is ask, add or handoff.", { field: "tags" });
-    };
-    const handoffs = resolved.filter((tag) => modeOf(tag.session) === "handoff");
+    const { tags, handoffs } = tagsByMode(value, resolved, hostAgentName, true);
     if (handoffs.length > 1) throw new InboxError("validation_error", "tags: a reply hands the thread to one session at most.", { field: "tags" });
-    for (const tag of resolved) {
-      if (modeOf(tag.session) !== "ask" && (!tag.wakes || !tag.host)) {
-        throw new InboxError(
-          "mode_needs_live",
-          `Add and Hand off reach a live session only: ${tag.label || tag.name || hostAgentName(tag.host, "an agent you picked")} reads the Inbox through MCP. Nothing was sent. Send it as an Ask instead.`,
-          { sessions: [tag.session] },
-        );
-      }
-    }
-    const tags = resolved.filter((tag) => modeOf(tag.session) !== "handoff").map((tag) => (modeOf(tag.session) === "add" ? { ...tag, joined: true } : tag));
     const target = handoffs[0];
     if (!target) return { tags };
     const message = store.message(messageId);
@@ -9632,8 +9615,8 @@ export async function startInboxServer(options: InboxServerOptions = {}): Promis
     live,
     // New message's Ship it (inbox-ship-it.ts): the thread starts shipping.
     shipIt: { started: (message) => shipIt.started(message) },
-    // Swarm: New message's other agents, resolved as a reply's tags (this computer's and a linked one's).
-    severalAgents: () => (swarmOn() ? (value: unknown) => farTags.targets(value, live.tagTargets) : null),
+    // New message's other agents, resolved as a reply's tags (this computer's and a linked one's), each with its mode.
+    otherAgents: { unnamed: swarmOn, resolve: (value) => tagsByMode(value, farTags.targets(value, live.tagTargets), hostAgentName, false).tags },
     resolveProject,
     readBody: (req) => readBody(req),
     json,

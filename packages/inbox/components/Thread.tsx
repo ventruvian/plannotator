@@ -24,7 +24,7 @@ import { inboxLaunchedSession } from '@plannotator/core/inbox-run-line';
 import { ThreadTagLine } from './ThreadTagLine';
 import { inboxNoteAuthor, INBOX_ASSISTANT_WAITING_HOST, INBOX_UPLOAD_MAX_BYTES, inboxActionInDraft, inboxActionPersonMark, inboxLaunchInOrca, inboxLaunchInRex, inboxLaunchInT3, inboxLaunchRexUnstoppable, inboxLaunchStops, inboxPersonAnsweredSince, inboxSessionlessSend, inboxTagsOnly, isInboxAssistantRelay, isInboxNote, inboxT3WaitOf, type InboxAnnotationRecord, type InboxAttachmentState, type InboxDraftFile, type InboxMessageWire, type InboxQuestion, type InboxReplyDraft, type InboxReplyDraftTag, type InboxThread, type InboxUpload, isAgentAuthor, isPersonAuthor } from '@plannotator/core/inbox-types';
 import type { QuestionAnswer } from '@plannotator/core/question-block';
-import { replySendTags, useSeenTags } from '../thread/sendTags';
+import { replySendTags, useDraftTagsBack, useSeenTags } from '../thread/sendTags';
 import { parseInboxQuestionBlocks } from '@plannotator/core/inbox-questions';
 import { SentBy, StartedBy } from './StartedBy';
 import { EarlierMessages, useEarlierUsage } from '../thread/EarlierMessages';
@@ -545,11 +545,12 @@ export function ThreadPane({ coordinatorChat = false, showSubagents, fileHost, f
   takeMergedFiles.current = (threadId, draft, wanted) => takeMergedFilesInto(draftTakes(), threadId, draft, wanted);
   // The sessions the reply box's text tags with `@` (approval "inbox-tag-agents"), as the field reports them.
   const [typedTags, setTaggedIds] = useState<readonly string[]>([]);
+  const [tagNames, setTagNames] = useState<ReadonlyMap<string, string>>(new Map()); // the name each has in the words
   // What Send does with the agents tagged in the words (approval "inbox-tag-handoff", A2): an Ask until a link says otherwise.
   const [typedMode, setTagMode] = useState<TagMode>('ask');
   const handPick = useHandOffPick(typedTags, typedMode); const { taggedIds, tagMode } = handPick; // "Hand off" in the "to" list (thread/handOffPick.ts)
-  const onTagsChange = useCallback((ids: readonly string[]) => {
-    setTaggedIds(tagSeam ? [] : ids); // a coordinator's chat: a tag is the agent's name in the words, never a recipient
+  const onTagsChange = useCallback((ids: readonly string[], names: ReadonlyMap<string, string>) => {
+    setTagNames(names), setTaggedIds(tagSeam ? [] : ids); // a coordinator's chat: a tag is the agent's name in the words, never a recipient
     if (ids.length === 0) setTagMode('ask');
   }, [tagSeam]);
   /** `discarded`: Discard closed it, so a file still uploading stops instead of joining the draft. */
@@ -1112,8 +1113,7 @@ export function ThreadPane({ coordinatorChat = false, showSubagents, fileHost, f
   // Until the list is read (or from an older Inbox) `@` is plain text.
   const swarmAdd = useSwarmAddLink(thread, participants, onChanged, (error) => onToast?.({ icon: 'warn', lead: 'Not made a swarm', detail: error })); // Swarm on: the add line's Make this a swarm
   // A kept draft keeps its tags (InboxReplyDraft.tags): the box tags them again while their `@label` stands, and each save names the box's own.
-  const draftTagKey = replyDraft.draft?.tags?.map((tag) => tag.session).join('\n') ?? '';
-  const draftTagIds = useMemo(() => (draftTagKey ? draftTagKey.split('\n') : undefined), [draftTagKey]);
+  const draftTagsBack = useDraftTagsBack(replyDraft.draft?.tags);
   const tagsNamed = useRef(false);
   const seenTags = useSeenTags(tagOpts);
   useEffect(() => {
@@ -1123,7 +1123,7 @@ export function ThreadPane({ coordinatorChat = false, showSubagents, fileHost, f
     // Until the box has tagged someone, its empty list says nothing: the draft's own tags wait to be tagged again.
     if (tagSeam || (typedTags.length === 0 && !tagsNamed.current)) return;
     tagsNamed.current = true;
-    replyDraft.tags(typedTags.flatMap((id) => (seenTags.has(id) ? [{ session: id, label: seenTags.get(id)!.label }] : [])));
+    replyDraft.tags(typedTags.flatMap((id) => (seenTags.has(id) ? [{ session: id, label: tagNames.get(id) ?? seenTags.get(id)!.label }] : [])));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typedTags, tagOpts, tagSeam]);
   const composerTags = useMemo(
@@ -1132,7 +1132,7 @@ export function ThreadPane({ coordinatorChat = false, showSubagents, fileHost, f
         ? {
             options: tagOpts,
             onChange: onTagsChange,
-            ...(draftTagIds && !tagSeam ? { restore: draftTagIds } : {}),
+            ...(tagSeam ? {} : draftTagsBack),
             // One line under the box (approval "inbox-tag-handoff", A2): "Asks X · Add instead · Hand off instead".
             note: tagSeam ? undefined : ({ id, tagged, focusField }: { id: string; tagged: readonly TagOption[]; focusField: () => void }) => (
               <TagModeNote id={id} tagged={tagged} mode={tagMode} swarm={swarmAdd.link}
@@ -1145,7 +1145,7 @@ export function ThreadPane({ coordinatorChat = false, showSubagents, fileHost, f
             ),
           }
         : undefined,
-    [taggable, tagOpts, onTagsChange, tagMode, swarmAdd.link, draftTagIds, tagSeam],
+    [taggable, tagOpts, onTagsChange, tagMode, swarmAdd.link, draftTagsBack, tagSeam],
   );
   // The mode a Send of the words uses now, who it hands the thread to, and who the thread was handed to before.
   const { sendMode, handingTo, handedOff, replyName } = replyHandoff(thread, taggedIds, tagOpts, tagMode);
@@ -3191,7 +3191,7 @@ export function ThreadPane({ coordinatorChat = false, showSubagents, fileHost, f
       const planKey = planPartKey(parts, planMark, current.messages); // the reply to the plan's session carries the card's answer
       // Every tag of this Send (the words', the pill's other recipients' and every carried comment's), once each, on the last reply.
       const { sendTags, ownTag } = replySendTags(
-        parts, [...taggedIds, ...pillExtra], { typed: typedTags, draft: draftTags, words: sendWords, seen: seenTags },
+        parts, [...taggedIds, ...pillExtra], { typed: typedTags, names: tagNames, draft: draftTags, words: sendWords, seen: seenTags },
         tagSeam ? null : tagOpts, // a coordinator's chat: a tag (words' or a comment's) names the agent to use, and goes to no one
         sendMode,
         addedIds(pillExtra, rcptAgents), // picked under "Add an agent": added, as "Add instead" adds

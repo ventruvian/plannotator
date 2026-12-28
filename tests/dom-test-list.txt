@@ -170,6 +170,7 @@ packages/inbox/replyBoxSharedLines.test.tsx
 packages/inbox/farReplyDrafts.test.tsx
 packages/inbox/composeAutosave.test.tsx
 packages/inbox/composeMentions.test.tsx
+packages/inbox/composeTags.test.tsx
 packages/inbox/issueRefs.test.tsx
 packages/inbox/attachmentKinds.test.tsx
 packages/inbox/attachmentApproval.test.tsx
@@ -1255,7 +1256,6 @@ packages/inbox/grid/gridPicks.test.tsx
 packages/inbox/listNudge.test.tsx
 packages/inbox/titleFilter.test.tsx
 packages/inbox/swarm/swarmCompose.test.tsx
-packages/inbox/swarm/swarmTagInWords.test.tsx
 packages/inbox/swarm/swarmPhoneList.test.tsx
 packages/inbox/swarm/swarmThread.test.tsx
 packages/inbox/swarm/swarmPlanCard.test.tsx

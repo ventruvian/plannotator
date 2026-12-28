@@ -76,7 +76,7 @@ import { HostMarkProvider } from '@plannotator/ui/components/inbox-thread/reply/
 import { INBOX_HOST_MARKS } from '../parts/hostMarks';
 import { TagStack as SharedTagStack } from '@plannotator/ui/components/inbox-thread/reply/recipients/TagStack';
 import { HostMark, Icon } from '../icons';
-import { TAG_READERS_GROUP, TAG_UPDATE_WORDS, tagHeadsUp, tagModeLine, type TagOption } from '../tags';
+import { TAG_READERS_GROUP, TAG_UPDATE_WORDS, tagHeadsUp, tagModeLine, type TagHandOffWords, type TagOption } from '../tags';
 import type { TagMode } from '../api';
 import { seenBox, type VerticalBox } from '../caretMenu';
 import { MAKE_SWARM_WORDS, SWARM_ADD_AFTER, SWARM_ADD_UNDO, swarmAddReaches, type SwarmAddLink } from '../swarm/MakeSwarm';
@@ -266,8 +266,8 @@ export function TagNotes({
  * the tab order after the field; no shortcut. The words are a polite live
  * region, so a switch is heard.
  */
-export function TagModeNote({ id, tagged, mode, onMode, swarm }: { id?: string; tagged: readonly TagOption[]; mode: TagMode; onMode: (mode: TagMode) => void; swarm?: SwarmAddLink }) {
-  const line = tagModeLine(tagged, mode);
+export function TagModeNote({ id, tagged, mode, onMode, swarm, handOff }: { id?: string; tagged: readonly TagOption[]; mode: TagMode; onMode: (mode: TagMode) => void; swarm?: SwarmAddLink; handOff?: TagHandOffWords }) {
+  const line = tagModeLine(tagged, mode, handOff);
   if (!line) return null;
   const icon = line.mode === 'handoff' ? 'forward' : line.mode === 'add' ? 'plus' : 'eye';
   // Swarm on, not a swarm, and two or more agents once these are added: Make this a swarm (swarm/MakeSwarm.tsx).

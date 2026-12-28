@@ -342,3 +342,23 @@ test.skipIf(!hasDom)('the thread head shows the agents in the thread overlapping
   // Pi's connection took its copy in the test before (it delivers everything it is handed): the owner still waits.
   expect(row.textContent).toContain('1 of 3 delivered · Claude Code queued');
 }, 30_000);
+
+test.skipIf(!hasDom)('a reopened reply still tags the agent its words name, by the name in the words, though the agent is called something else now', async () => {
+  const S = tags.sessions;
+  const at = `/api/inbox/threads/${tags.ids.t2}/draft`;
+  const picked = { session: S.pi, label: 'Pi on refunds' };
+  const { serverSession } = await api<{ serverSession: string }>('/api/inbox/threads');
+  const saved = await loopback(at, 'POST', JSON.stringify({ serverSession, body: 'Ask @Pi on refunds', files: [], base: null, tags: [picked] }));
+  expect(saved.status).toBe(200);
+  const el = await renderApp(`#thread=${tags.ids.t2}`);
+  await until(() => replyBox(el) !== null || el.querySelector('section.ib-pane .ib-pfoot') !== null, 'the thread');
+  const box = replyBox(el) ?? (await openReply(el));
+  await until(() => el.querySelector('[data-tag-mode="ask"]') !== null, 'the line');
+  // The save after an edit names it as the words do, so the draft keeps it a second time too.
+  await type(box, 'Ask @Pi on refunds today');
+  await until(async () => (await api<{ draft: { body: string; tags?: unknown } | null }>(at)).draft?.body === 'Ask @Pi on refunds today', 'the save');
+  expect((await api<{ draft: { tags?: unknown } }>(at)).draft.tags).toEqual([picked]);
+  await press(box, 'Enter', { metaKey: true });
+  await until(() => posted.some((p) => p.path.endsWith('/reply')), 'the Send');
+  expect(posted.find((p) => p.path.endsWith('/reply'))!.body.tags).toEqual([{ host: 'pi', ...picked }]);
+}, 30_000);

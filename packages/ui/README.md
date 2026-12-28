@@ -664,7 +664,11 @@ in 0.42.0 (proven by diffing the mounted `outerHTML` against the base commit).
   inherited limits: two labels that sanitize to the same token are one token
   in a plain-text body, so the first person you list owns every occurrence of
   it; and a restored draft has no chips (and reports no ids) until the author
-  picks again. No source → no overlay element at all.
+  picks again, unless `MentionSource.restoreIds?` names the ids its words tag
+  (each comes back while its token stands; `restoreLabels?`, by id, is the
+  label written then, for a person whose label can change while the draft
+  waits). `onMentionsChange(ids, mentions)` also gives the survivors as people,
+  each with the label its token has. No source → no overlay element at all.
 - **Agents in the `@` picker** (ui 0.53.1; the Plannotator
   Inbox's agent tags): `MentionSource.kinds?: ('user' | 'agent')[]` (absent →
   users only, as before) lets a host offer agents; `MentionSource.matchDetail?:

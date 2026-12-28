@@ -20,6 +20,7 @@
  */
 
 import { basename } from "node:path";
+import type { InboxTag } from "@plannotator/core/inbox-types";
 import type { InboxStore } from "@plannotator/shared/inbox/store";
 import { InboxError } from "@plannotator/shared/inbox/schema";
 import { FAR_WOKEN_HOSTS } from "./inbox-far-host-wakes";
@@ -32,6 +33,35 @@ export const isPlainTag = (item: unknown): boolean => ["ask", null, undefined].i
 /** Add and Hand off need a running agent; `names`: the ones that ended. */
 export const endedTagRefusal = (names: readonly string[], sessions: readonly string[]): InboxError =>
   new InboxError("session_not_live", `${names.join(" and ")} ${names.length > 1 ? "are" : "is"} not running any more: nothing was sent. Remove the tag, or tag another agent.`, { sessions });
+
+/**
+ * What the person chose for each of a message's `tags`, once they are resolved (`tagTargets`), the reply route's and a
+ * New message's alike: no `mode` is an Ask; `add` joins the session to the thread (`joined`); `handoff`, a reply's only,
+ * is taken out of `tags` for the caller. Add and Hand off reach a live, woken session. `nameOf`: a host's name in words.
+ */
+export function tagsByMode(value: unknown, resolved: readonly InboxTag[], nameOf: (host: string | null | undefined, fallback: string) => string, reply: boolean): { tags: InboxTag[]; handoffs: InboxTag[] } {
+  const list = Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
+  const modeOf = (session: string): "ask" | "add" | "handoff" => {
+    const mode = list.find((item) => item && item.session === session)?.mode;
+    if (mode === undefined || mode === null || mode === "ask") return "ask";
+    if (mode === "add" || (reply && mode === "handoff")) return mode;
+    throw new InboxError("validation_error", reply ? "tags: mode is ask, add or handoff." : "tags: mode is ask or add in a New message.", { field: "tags" });
+  };
+  const chosen = resolved.map((tag) => ({ tag, mode: modeOf(tag.session) }));
+  for (const { tag, mode } of chosen) {
+    if (mode !== "ask" && (!tag.wakes || !tag.host)) {
+      throw new InboxError(
+        "mode_needs_live",
+        `Add and Hand off reach a live session only: ${tag.label || tag.name || nameOf(tag.host, "an agent you picked")} reads the Inbox through MCP. Nothing was sent. Send it as an Ask instead.`,
+        { sessions: [tag.session] },
+      );
+    }
+  }
+  return {
+    tags: chosen.flatMap(({ tag, mode }) => (mode === "handoff" ? [] : [mode === "add" ? { ...tag, joined: true } : tag])),
+    handoffs: chosen.flatMap(({ tag, mode }) => (mode === "handoff" ? [tag] : [])),
+  };
+}
 
 /** One session the person may tag, as the window reads it. */
 export interface InboxTaggableSession {

@@ -1,8 +1,8 @@
 /**
- * `@` in New message: it lists the agents running now, and a pick names one in the words and puts it in To, beside the
- * agent there (swarm/useSwarmPicks.tsx). With nobody in To the first pick is To. The name taken out of the words takes
- * the agent out of To again. Offered while Swarm is on in Settings, as Add an agent is: the server refuses several
- * agents else. A pick never turns the Swarm badge on.
+ * `@` in New message, with the same choices as in a reply: it lists the agents running now, and a pick names one in the
+ * words. With nobody in To the first pick is To, and leaves it with its name. Any other named agent is asked, added, or
+ * sent to in To's place, as the line under the words says (swarm/useSwarmPicks.tsx, which also says who is in To). It
+ * needs no Swarm, and a pick never turns the badge on.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { InboxReplyDraftTag } from '@plannotator/core/inbox-types';
@@ -56,14 +56,18 @@ const labelOf = (s: { label?: string; own_label?: string | null }): { label?: st
   return label ? { label } : {};
 };
 
-/** `@`'s words in New message: an agent joins To; there is no thread it could own yet. */
+/** What a pick says in New message: there is no thread the agent could own yet. */
 export const COMPOSE_FIELD_PARTS: InboxFieldParts = {
   ...INBOX_FIELD_PARTS,
-  tags: { ...INBOX_FIELD_PARTS.tags!, pickedWords: (option) => `Added ${option.label} to To.` },
+  tags: { ...INBOX_FIELD_PARTS.tags!, pickedWords: (option) => `Tagged ${option.label}. It gets your message.` },
 };
 
-/** To shows who gets the words: nothing under the field repeats them. */
-const NO_NOTE = () => null;
+/**
+ * A linked computer on an older Plannotator takes no other agent in a New message while Swarm is off there; its own
+ * words are for an agent (packages/server/inbox-compose.ts of that version). Null: another refusal, or this computer's.
+ */
+export const olderTakesOneAgent = (refusal: string, computer: string | null): string | null =>
+  computer && refusal === 'tags: not taken in a New message.' ? `${computer} runs an older Plannotator: update it to send a new message there to more than one agent. Nothing was sent.` : null;
 
 export function useComposeTags(input: {
   /** `@` offers agents now. Off, it is plain text and a draft's tags wait. */
@@ -72,21 +76,24 @@ export function useComposeTags(input: {
   kept: readonly InboxReplyDraftTag[] | undefined;
   machines: readonly ToMachine[];
   selfId: string | null;
-  /** The running agent in To, and whether nobody is there, so an `@` pick is To. */
+  /** The running agent the person has in To, under an `instead` too, and whether nobody is there, so a pick is To. */
   to: string | null;
   toOpen: boolean;
   /** Null: nobody. */
   pickTo: (target: ComposeTarget | null) => void;
-  /** The agents beside it in To now (swarm/useSwarmPicks.tsx `picks`). */
+  /** The other agents that get the message now, those in To first (swarm/useSwarmPicks.tsx `beside`). */
   beside: () => readonly ComposeTarget[];
+  /** The agent "Send to X instead" has in To's place, and the end of it. */
+  instead: string | null;
+  endInstead: () => void;
 }) {
   const { on, machines, selfId } = input;
   const names = useAgentNames();
   const options = useMemo(() => (on ? namedTagOptions(composeTagOptions(machines, selfId), names) : []), [on, machines, selfId, names]);
   const [kept, setKept] = useState(input.kept ?? NO_TAGS);
-  const [ids, setIds] = useState<readonly string[]>(NO_IDS);
-  // Each name as it was picked: the session's own can change, or the session end, and the words still say this one.
-  const labels = useRef(new Map<string, string>());
+  // The agents the words name, each by the name it has there: the session's own can change, or the session end.
+  const [labels, setLabels] = useState<ReadonlyMap<string, string>>(NO_NAMES);
+  const ids = useMemo(() => [...labels.keys()], [labels]);
   // The agent an `@` pick put in an empty To: it leaves To with its name.
   const filled = useRef<string | null>(null);
   // Another one chosen in To by hand: no name put it there.
@@ -94,39 +101,46 @@ export function useComposeTags(input: {
     if (filled.current !== input.to) filled.current = null;
   }, [input.to]);
   const [drawn, setDrawn] = useState(0);
-  const restore = useMemo(() => kept.map((tag) => tag.session), [kept]);
-  const live = useRef({ ...input, ids, options, restore });
-  live.current = { ...input, ids, options, restore };
-  const onChange = useCallback((next: readonly string[]) => {
-    const { ids: had, to, toOpen, pickTo, beside, machines: now, options: offered, restore: back } = live.current;
-    for (const id of next) if (!had.includes(id)) labels.current.set(id, offered.find((o) => o.id === id)?.label ?? '');
-    setIds(next);
+  const back = useMemo(() => new Map(kept.map((tag) => [tag.session, tag.label])), [kept]);
+  /** The ones of `back` the words named again: named once more after that, one was picked. */
+  const returned = useRef(new Set<string>()).current;
+  const live = useRef({ ...input, ids, back });
+  live.current = { ...input, ids, back };
+  const onChange = useCallback((next: readonly string[], names: ReadonlyMap<string, string>) => {
+    const { ids: had, to, toOpen, pickTo, beside, instead, endInstead, machines: now, back } = live.current;
+    setLabels(names);
+    const picked = next.filter((id) => !had.includes(id) && (!back.has(id) || returned.has(id)));
+    for (const id of next) returned.add(id);
+    // As a reply's Hand off, "Send to X instead" is for the one agent named: its name gone or another picked, it ends.
+    const stands = instead !== null && next.includes(instead) && next.every((id) => had.includes(id));
+    if (instead !== null && !stands) endInstead();
     const ours = to !== null && to === filled.current;
     if (ours ? next.includes(to) : !toOpen) return;
-    // To's own left with its name: the next one in To takes its place, not one whose name went too.
+    // To's own left with its name: the next one that gets the message takes its place, not one whose name went too.
     if (ours) {
-      const found = beside().find((t) => next.includes(t.session) || !had.includes(t.session)) ?? null;
+      const found = (stands ? findToSession(now, instead)?.target : beside().find((t) => next.includes(t.session) || !had.includes(t.session))) ?? null;
       filled.current = found && next.includes(found.session) ? found.session : null;
       return pickTo(found);
     }
     // Into an empty To only an agent picked now: a reopened draft whose agent ended leaves To for the person to fill.
-    const found = next.filter((id) => !had.includes(id) && !back.includes(id)).flatMap((id) => findToSession(now, id) ?? [])[0]?.target;
+    const found = picked.flatMap((id) => findToSession(now, id) ?? [])[0]?.target;
     filled.current = found?.session ?? null;
     if (found) pickTo(found);
   }, []);
-  const field = useMemo<FieldTags | undefined>(() => (on ? { options, onChange, note: NO_NOTE, ...(restore.length ? { restore } : {}) } : undefined), [on, options, onChange, restore]);
-  /** The tags a draft of `body` keeps: those standing in the words, less the agents `leftOut` of To. */
-  const save = (body: string, leftOut: ReadonlySet<string>): InboxReplyDraftTag[] =>
+  const field = useMemo<FieldTags | undefined>(() => (on ? { options, onChange, ...(back.size ? { restore: [...back.keys()], restoreLabels: back } : {}) } : undefined), [on, options, onChange, back]);
+  /** The tags a draft of `body` keeps: those standing in the words, less the ones that get nothing (`plain`). */
+  const save = (body: string, plain: ReadonlySet<string>): InboxReplyDraftTag[] =>
     // A reopened draft's own stay while their names stand, though the agent is not running now.
-    standingReplyDraftTags(body, [...ids.map((id) => ({ session: id, label: labels.current.get(id) ?? '' })), ...kept].filter((tag) => !leftOut.has(tag.session)));
+    standingReplyDraftTags(body, [...[...labels].map(([session, label]) => ({ session, label })), ...kept].filter((tag) => !plain.has(tag.session)));
   /** Another window's draft taken over: its agents, in a field drawn anew (`key`). */
   const adopt = (tags: readonly InboxReplyDraftTag[] | undefined) => {
     setDrawn((n) => n + 1);
-    setIds(NO_IDS);
+    setLabels(NO_NAMES);
     setKept(tags ?? NO_TAGS);
+    returned.clear();
   };
-  return { field, key: drawn, ids: on ? ids : NO_IDS, labels: labels.current as ReadonlyMap<string, string>, save, adopt };
+  return { field, key: drawn, labels: on ? labels : NO_NAMES, save, adopt };
 }
 
-const NO_IDS: readonly string[] = [];
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
 const NO_TAGS: readonly InboxReplyDraftTag[] = [];

@@ -71,7 +71,7 @@ import { perfPhase, syncSection } from "./inbox-perf";
 import { INBOX_CLOUD_HOST } from "@plannotator/core/inbox-cloud";
 import { SHIP_IT_INSTRUCTION } from "@plannotator/core/inbox-pull-handoff";
 import { replacesEndedAsker, takesOver, thereInThread, type createInboxLiveSessions } from "./inbox-sessions";
-import { replyDraftPreview } from "@plannotator/core/inbox-reply-draft";
+import { replyDraftPreview, standingReplyDraftTags } from "@plannotator/core/inbox-reply-draft";
 /** The Drafts page's "Replies not sent": the most recently drafted first. */
 const newestDraftFirst = (a: InboxReplyDraftRow, b: InboxReplyDraftRow) => (b.unsent!.reply_at ?? b.last_at).localeCompare(a.unsent!.reply_at ?? a.last_at) || a.thread_id.localeCompare(b.thread_id);
 
@@ -101,10 +101,11 @@ export function createInboxCompose(options: {
   serverSession: string;
   live: ReturnType<typeof createInboxLiveSessions>;
   /**
-   * Swarm (experimental, inbox-swarm-route.ts): New message's other agents (`tags`, each `{ host, session, machine? }`),
-   * resolved as a reply's tags are (this computer's and a linked one's). Absent, or answering null: `tags` is refused.
+   * New message's other agents (`tags`, each `{ host, session, label?, machine?, mode? }`), resolved as a reply's tags
+   * are (this computer's and a linked one's; `mode` ask or add). One the words name (`@label`) is taken as in a reply;
+   * one they don't name only while `unnamed` (Swarm is on, experimental, inbox-swarm-route.ts). Absent: `tags` is refused.
    */
-  severalAgents?: () => ((value: unknown) => InboxTag[]) | null;
+  otherAgents?: { unnamed: () => boolean; resolve: (value: unknown) => InboxTag[] };
   /** A folder to its project (realpath, git toplevel), created on first use: send_message's resolver. */
   resolveProject: (path: string) => Promise<InboxProject>;
   readBody: (req: Request) => Promise<Record<string, unknown>>;
@@ -298,10 +299,13 @@ export function createInboxCompose(options: {
     if (!target) {
       throw new InboxError("session_not_live", "That session is not live any more: nothing was sent. Pick a live session, or save it as a draft.");
     }
-    // New message's other agents (Swarm): checked before anything is written; refused while the switch is off.
-    const resolveTags = body.tags === undefined || body.tags === null ? null : (options.severalAgents?.() ?? null);
-    if ((body.tags ?? null) !== null && !resolveTags) throw new InboxError("validation_error", "tags: not taken in a New message.", { field: "tags" });
-    const picks = resolveTags ? resolveTags(body.tags).filter((tag) => tag.session !== target.session) : [];
+    // New message's other agents: checked before anything is written. While Swarm is off, only those the words name.
+    const others = body.tags ?? null;
+    if (others !== null && !options.otherAgents) throw new InboxError("validation_error", "tags: not taken in a New message.", { field: "tags" });
+    if (Array.isArray(others) && !options.otherAgents!.unnamed() && standingReplyDraftTags(String(body.body ?? ""), others).length < others.length) {
+      throw new InboxError("validation_error", "tags: while Swarm is off, a New message takes only the agents its words name: each with a `label`, and `@label` in `body`.", { field: "tags" });
+    }
+    const picks = others === null ? [] : options.otherAgents!.resolve(others).filter((tag) => tag.session !== target.session);
     const root = placeOf(target.root, target.session, store.lastThreadsBySession());
     if (root === null) throw new InboxError("session_not_live", "That session has not said where it works yet; try again in a moment.");
     const project = prepared ? prepared.project : ownProject ? ownProject : target.root !== null ? await options.resolveProject(root) : store.projectByRoot(root);
@@ -357,7 +361,7 @@ export function createInboxCompose(options: {
         // Settings -> Rows' ask box: the agent also receives how to change the rows (INBOX_ROWS_ASK_BLOCK).
         rows_ask: body.rows_ask === true,
         ...(noGoal ? { own_words: "" } : {}),
-        // New message's other agents (Swarm): one thread, each agent handed it with its own delivery.
+        // New message's other agents: one thread, each agent handed it with its own delivery.
         ...(picks.length > 0 ? { tags: picks } : {}),
         ...(prepared ? { launch: prepared.launch } : {}),
         ...(coordinatorNote ? { coordinator_note: coordinatorNote } : {}),

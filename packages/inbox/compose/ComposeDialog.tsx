@@ -125,7 +125,7 @@ import { LAUNCH_TIP_SAID, LAUNCH_TIP_TIMES, launchTipPlace, launchTipPlainOpen, 
 import { useComposeAutosave } from './composeAutosave';
 import { mentionSeed, useComposeMentions } from './useComposeMentions';
 import { machineOf } from '../inboxUrl';
-import { COMPOSE_FIELD_PARTS, useComposeTags } from './useComposeTags';
+import { COMPOSE_FIELD_PARTS, olderTakesOneAgent, useComposeTags } from './useComposeTags';
 import { useSuggestedName } from './useSuggestedName';
 import { useComposeCaretMenu } from './composeCaretMenu';
 import { isImeCompositionKey } from '@plannotator/ui/utils/commentSubmitKey';
@@ -193,7 +193,9 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const boardRequest = !card && boardOn;
   // The thread's name (its chip): follows the message until the person types in it (ThreadNameChip).
   const [nameState, setNameState] = useState<ThreadNameState>(() => threadNameStateOf(request.draft ?? (request.threadName ?? (box && typed.threadName) ? { thread_name: request.threadName ?? typed.threadName! } : null)));
-  const [chosen, setChosen] = useState<string | null>(opening.chosen);
+  // To's running agent as the person chose it, and the one "Send to X instead" has in To's place for now (swarm/useSwarmPicks.tsx).
+  const [ownChosen, setOwnChosen] = useState<string | null>(opening.chosen), [instead, setInstead] = useState<string | null>(null);
+  const chosen = instead ?? ownChosen, setChosen = (session: string | null) => (setInstead(null), setOwnChosen(session));
   // The name typed over To's "New <agent> session" (StartName.tsx): kept while the person switches agents.
   const [startName, setStartName] = useState('');
   // A paste is said in the dialog's own polite region (the window's is outside the modal dialog).
@@ -222,7 +224,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   // `machine`: the linked machine the project is on (remote launch); null for this computer. `folder`: a folder under
   // that machine's home picked in "Another folder…" (`~/…`, with its `name`), in place of a project; `create`: the Send
   // makes it (Create a folder); `clone`: the Send clones a repo into it first (Clone from a git URL). A draft's own folder pick comes back with it (D9), checked again below.
-  const [startPick, setStartPick] = useState<{ agent: string; projectId: string; machine: string | null; folder?: { path: string; name: string; create?: boolean; clone?: ComposeClone } } | null>(() => {
+  const [ownStart, setStartPick] = useState<{ agent: string; projectId: string; machine: string | null; folder?: { path: string; name: string; create?: boolean; clone?: ComposeClone } } | null>(() => {
     if (request.start) return { agent: request.start.agent ?? '', projectId: request.start.projectId, machine: request.start.machine };
     const again = request.clone ? cloneOfUrl(request.clone.url) : null;
     if (request.clone && again) {
@@ -235,6 +237,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       ? { agent: kept.agent, projectId: `folder:${kept.folder}`, machine: kept.machine, folder: { path: kept.folder, name: kept.name, ...(kept.create ? { create: true } : {}), ...(clone ? { clone } : {}) } }
       : null;
   });
+  const startPick = instead ? null : ownStart;
   // A reopened draft's new folder that is there by now is no longer made or cloned (D9): one read, when the draft opens.
   useEffect(() => {
     const kept = request.draft?.start;
@@ -382,7 +385,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   // Where the new session starts, beside Send (approval "new-message-starts-in"): that computer's setting, or this message's pick.
   const startBlock = start ? blockOf(start.machine)?.start_in : undefined;
   const startInBlock = useMemo(() => (co.on ? startInWithoutBoat(startBlock) : startBlock), [co.on, startBlock]);
-  const startsIn = useStartsIn(start ? { agent: start.agent, block: startInBlock, machineName: startMachineName, project: start.project, home: startHome, machine: start.machine, listable: !start.scratch && !start.folder && start.project.exists } : null, request.draft, phone, chosen !== null);
+  const startsIn = useStartsIn(start ? { agent: start.agent, block: startInBlock, machineName: startMachineName, project: start.project, home: startHome, machine: start.machine, listable: !start.scratch && !start.folder && start.project.exists } : null, request.draft, phone, chosen !== null, !!instead);
   // Trust and start: the folder To names, when the agent does not trust it and the owner can from here. No entry (a
   // trusted folder, home): plain Send. Its facts follow the pick by a read, so a press can come before them.
   const trust = (start?.project.exists && startsIn.trusts ? startAgent?.untrusted?.[start.project.id] : undefined) ?? null;
@@ -828,13 +831,11 @@ export function ComposeDialog(props: ComposeDialogProps) {
           ...(start?.clone ? { first: `clones ${start.clone.slug}` } : start?.create ? { first: `makes ${start.project.name}` } : {}),
           draftId: draft?.id ?? null,
           files: uploadIds,
-          words: { body, ...(mentions.standing.length ? { mentions: [...mentions.standing] } : {}), tags: tags.save(body, swarm.leftOut), ...(threadName ? { thread_name: threadName } : {}), ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}) },
+          words: { body, ...(mentions.standing.length ? { mentions: [...mentions.standing] } : {}), tags: tags.save(body, swarm.plain), ...(threadName ? { thread_name: threadName } : {}), ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}) },
         }));
-      } else if (cause instanceof InboxApiError && cause.code === 'session_not_live') {
-        void load();
-        setError('That session is not live any more: nothing was sent. Pick a live session, or save it as a draft.');
-      } else if (cause instanceof InboxApiError && (cause.code === 'folder_missing' || cause.code === 'agent_unavailable')) {
-        // Checked before anything is written: nothing was sent. The re-read strikes the folder through, or drops the agent's row.
+      } else if (cause instanceof InboxApiError && (cause.code === 'session_not_live' || cause.code === 'folder_missing' || cause.code === 'agent_unavailable')) {
+        // Checked before anything is written: nothing was sent, and the words say which agent is gone, To's or one the
+        // words name. The re-read strikes the folder through, or drops the agent's row.
         void load();
         setError(cause.message);
       } else if (cause instanceof InboxApiError && cause.code === 'trust_warning_changed') {
@@ -851,7 +852,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
       } else if (cause instanceof InboxApiError && cause.code === 'project_unresolved') {
         // git did not answer in time (#1919): the server's words are for an agent; the person presses Send again.
         setError('Could not tell which project that session works in: git did not answer in time. Nothing was sent; press Send again.');
-      } else setError(cause instanceof InboxApiError ? (startsIn.refused(cause.code), cause.message) : 'The message was not sent. Send again to retry.');
+      } else setError(cause instanceof InboxApiError ? (startsIn.refused(cause.code), olderTakesOneAgent(cause.message, startMachineName ?? targetMachineName) ?? cause.message) : 'The message was not sent. Send again to retry.');
     } finally {
       setBusy(null);
     }
@@ -902,7 +903,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     const draftFiles = uploadIds.map((id) => pasted.get(id) ?? id);
     // A folder that is no project yet (Another folder…, Create a folder) is kept as the pick itself, so it comes back (D8).
     const kept = target ? null : keptStart(start);
-    return { body, mentions: mentions.standing, tags: tags.save(body, swarm.leftOut), to, project, files: draftFiles, base, thread_name: threadName, ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}), ...co.draft, ...(choices ? { coordinator_welcome: choices } : {}), ...(kept ? { start: kept } : {}), ...startsIn.draft };
+    return { body, mentions: mentions.standing, tags: tags.save(body, swarm.plain), to, project, files: draftFiles, base, thread_name: threadName, ...(card ? { card } : {}), ...(pulls ? { pulls } : {}), ...(boardRequest ? { board_request: true as const } : {}), ...co.draft, ...(choices ? { coordinator_welcome: choices } : {}), ...(kept ? { start: kept } : {}), ...startsIn.draft };
   };
   const save = async (base?: string | null): Promise<DraftView | null> => {
     if (empty) return null;
@@ -1209,6 +1210,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
 
   const toStart = startLaunch && canStart && startLaunch.projects.length > 0 ? { launch: startLaunch, current: start && !start.scratch ? { id: start.project.id, root: start.project.root } : current } : null;
   const pickStart = (picked: ComposeStart) => {
+    if (instead) swarm.leave(instead);
     setToFilled(false);
     // To offers every machine's agents: one the caption's machine doesn't have starts on a machine that has it.
     const lacks = grouped && !blockOf((picked.project as MachineLaunchProject).machine ?? null)?.agents.some((a) => a.agent === picked.agent);
@@ -1222,6 +1224,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
     textRef.current?.focus();
   };
   const pickSession = (picked: ComposeTarget) => {
+    if (instead && instead !== picked.session) swarm.leave(instead);
     setToFilled(false);
     setChosen(picked.session);
     setStartPick(null);
@@ -1246,10 +1249,10 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const toOpensOn = targetOn ?? start?.machine ?? HERE;
   const swarmOn = useSwarmSwitch(), beside = useRef<ComposeTarget[]>([]);
   // `@` in the words: until the running agents are read, it is plain text.
-  const tags = useComposeTags({ on: swarmOn && !transport && !box && !co.on && !viaAssistant && !!model, kept: request.draft?.tags, machines: toMachines, selfId: selfView?.id ?? null, to: target?.session ?? null, toOpen: !target && !start && !(chosen && there.machines.some((m) => !m.self && m.state === 'online' && !there.reads.has(m.id))), pickTo: (to) => (to ? pickSession(to) : setChosen(null)), beside: () => beside.current });
+  const tags = useComposeTags({ on: !transport && !box && !co.on && !viaAssistant && !!model, kept: request.draft?.tags, machines: toMachines, selfId: selfView?.id ?? null, to: instead ? ownChosen : (target?.session ?? null), toOpen: !target && !start && !(chosen && there.machines.some((m) => !m.self && m.state === 'online' && !there.reads.has(m.id))), pickTo: (to) => (to ? pickSession(to) : setChosen(null)), beside: () => beside.current, instead, endInstead: () => setInstead(null) });
   const swarm = useSwarmPicks({
     nameOf,
-    on: swarmOn && !transport && !box, held: co.on, // Coordinator ticked: no Swarm here; its picks come back unticked.
+    on: !transport && !box, swarm: swarmOn, held: co.on, // Coordinator ticked: no other agents here; the picks come back unticked.
     first: target ? { session: target.session, machineKey: targetOn ?? HERE, target, machineName: targetMachineName } : null,
     starting: start ? { machineKey: start.machine ?? HERE, name: start.name, host: start.agent } : null,
     machines: toMachines,
@@ -1261,13 +1264,15 @@ export function ComposeDialog(props: ComposeDialogProps) {
     after: afterPicker,
     words: said, // Never a mentioned title's: it can hold `/swarm`.
     setWords: (change) => setBody((was) => aroundMentions(was, mentions.standing, change)),
-    tagged: tags.ids, labels: tags.labels,
+    tagged: tags.labels, instead: { session: instead, own: ownChosen, set: setInstead },
     to: { selected: toSelected, start: pickStart, pick: pickSession, launch: toStart, ref: toRef },
   });
 
-  const kept = tags.save(body, swarm.leftOut);
-  picks.current = { mentions: [...mentions.standing], tags: kept }; beside.current = swarm.picks.map((p) => p.target);
+  const kept = tags.save(body, swarm.plain);
+  picks.current = { mentions: [...mentions.standing], tags: kept }; beside.current = swarm.beside;
   useEffect(() => setTagged(tagsKey(kept)), [tagsKey(kept)]);
+  // Other agents, or the same ones asked instead of added, are another message: its own key.
+  useEffect(() => void (sendKey.current = newUuid()), [JSON.stringify(swarm.send)]);
 
   const reviewRows = box && (
     <ReviewRows
@@ -1356,7 +1361,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
             caretMenu={caretMenu}
             escapeClosesMenu commands={shipIt.commands} skillFilter={shipIt.filter}
             {...(!keepsDrafts || viaAssistant ? {} : mentions.field)} // New review, the tour and the Inbox assistant take none.
-            parts={COMPOSE_FIELD_PARTS} tags={tags.field && { ...tags.field, plain: swarm.leftOut }}
+            parts={COMPOSE_FIELD_PARTS} tags={tags.field && { ...tags.field, plain: swarm.plain, note: swarm.note }}
             value={body}
             onChange={(value) => {
               setBody(value);

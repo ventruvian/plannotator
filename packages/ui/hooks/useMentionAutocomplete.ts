@@ -114,7 +114,8 @@ export function useMentionAutocomplete(options: {
   useEffect(() => {
     if (!restoreKey) return;
     const ids = new Set(restoreKey.split('\n'));
-    const back = (source?.people ?? []).filter((person) => ids.has(person.id));
+    const labels = source?.restoreLabels;
+    const back = (source?.people ?? []).filter((person) => ids.has(person.id)).map((person) => (labels?.has(person.id) ? { ...person, label: labels.get(person.id)! } : person));
     if (back.length > 0) setTagged((prev) => [...prev, ...back.filter((person) => !prev.some((p) => p.id === person.id))]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restoreKey, source?.people]);
@@ -137,7 +138,7 @@ export function useMentionAutocomplete(options: {
     if (!onMentionsChange) return;
     if (lastReported.current === mentionsKey) return;
     lastReported.current = mentionsKey;
-    onMentionsChange(mentionIds);
+    onMentionsChange(mentionIds, mentions);
     // mentionIds is keyed by mentionsKey; re-running on identity alone would
     // report the same ids on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps

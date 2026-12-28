@@ -242,6 +242,7 @@ export function ComposerFieldBase<Scope extends ReplyMentionsScope = ReplyMentio
   const options = tagsPart ? tags?.options : undefined;
   const onTagsChange = tags?.onChange;
   const tagsRestore = tags?.restore;
+  const tagsRestoreLabels = tags?.restoreLabels;
   const tagsNone = words?.tagsNone ?? REPLY_BOX_WORDS.tagsNone;
   const tagsCount = words?.tagsCount ?? REPLY_BOX_WORDS.tagsCount;
   const people = useMemo(() => (options && tagsPart ? tagsPart.people(options) : NO_PEOPLE), [options, tagsPart]);
@@ -255,13 +256,13 @@ export function ComposerFieldBase<Scope extends ReplyMentionsScope = ReplyMentio
             // Only a bare `@` with nobody to offer says so; a query nobody matches closes the picker (prose after a tag).
             emptyNotice: options.length === 0 ? tagsNone : null,
             tokenClassName: TAG_TOKEN_CLASS,
-            onMentionsChange: (ids) => onTagsChange?.(ids),
-            ...(tagsRestore && tagsRestore.length > 0 ? { restoreIds: tagsRestore } : {}),
+            onMentionsChange: (ids, mentions) => onTagsChange?.(ids, new Map(mentions.map((m) => [m.id, m.label]))),
+            ...(tagsRestore && tagsRestore.length > 0 ? { restoreIds: tagsRestore, ...(tagsRestoreLabels ? { restoreLabels: tagsRestoreLabels } : {}) } : {}),
             // A session on an older Plannotator: nothing is inserted; say why.
             onPickBlocked: (person) => setAnnounce(`${person.label}: ${tagsPart.updateWords}.`),
           }
         : undefined,
-    [options, tagsPart, people, onTagsChange, tagsNone, tagsRestore],
+    [options, tagsPart, people, onTagsChange, tagsNone, tagsRestore, tagsRestoreLabels],
   );
   const mention = useMentionAutocomplete({ text: value, setText, textareaRef: innerRef, source, quietOnDelete: true, wordsAway, firstActive: enterPicks });
   // `#` names an initiative (approval "board-hashtags"): the skill list's menu, the skill list's keys.
