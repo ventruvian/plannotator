@@ -158,13 +158,13 @@ describe("take back", () => {
     expect(taken.compose).toMatchObject({ body: "Read Ready. first", mentions: [mention] });
   }, 30_000);
 
-  test("a New message taken back names its agents again, not those only added in To", async () => {
+  test("a New message taken back names its agents again, To's own too, not those only added in To", async () => {
     const w = await world();
     await w.ask("ses-a", "Ready.");
     const project = w.server.store.listProjects()[0]!;
     const tags = [{ host: "codex", session: "ses-codex", label: "Codex", wakes: true }, { host: "pi", session: "ses-b", wakes: true }];
-    const started = w.server.store.startPersonThread({ project_id: project.id, body: "Ask @Codex first", to: { host: "pi", session: "ses-a" }, idempotency_key: "k1", tags }).message;
-    expect((await w.takeBack(started.id)).compose).toMatchObject({ body: "Ask @Codex first", tags: [{ session: "ses-codex", label: "Codex" }] });
+    const started = w.server.store.startPersonThread({ project_id: project.id, body: "@Pi, ask @Codex first", to: { host: "pi", session: "ses-a" }, idempotency_key: "k1", tags, recipient_tag: { session: "ses-a", label: "Pi" } }).message;
+    expect((await w.takeBack(started.id)).compose).toMatchObject({ body: "@Pi, ask @Codex first", tags: [{ session: "ses-a", label: "Pi" }, { session: "ses-codex", label: "Codex" }] });
   }, 30_000);
 
   test("a reply that answers no open question comes back as the person's words alone; sent again, the agent reads the still-open line once", async () => {

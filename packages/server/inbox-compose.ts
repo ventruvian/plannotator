@@ -368,6 +368,7 @@ export function createInboxCompose(options: {
         ...(noGoal ? { own_words: "" } : {}),
         // New message's other agents: one thread, each agent handed it with its own delivery.
         ...(picks.length > 0 ? { tags: picks } : {}),
+        recipient_tag: body.recipient_tag,
         ...(prepared ? { launch: prepared.launch } : {}),
         ...(coordinatorNote ? { coordinator_note: coordinatorNote } : {}),
         ...(routedBy ? { routed_by: routedBy } : {}),

@@ -1478,8 +1478,9 @@ export function createInboxLiveSessions(options: {
    * agent the Inbox knows (not woken), in any project. Refused before anything
    * is written: a live session on an older Plannotator (`tag_needs_update`),
    * a session the Inbox knows under another host than the tag says
-   * (`tag_host_mismatch`), and one that is neither (`session_not_live`), unless
-   * `keepEnded`: a plain tag of one that ended is kept, not woken.
+   * (`tag_host_mismatch`), and one that is neither or was connected and is not
+   * now (`session_not_live`), unless `keepEnded`: a plain tag of one that ended
+   * is kept, not woken.
    */
   const tagTargets = (value: unknown, keepEnded = false): InboxTag[] => {
     if (!Array.isArray(value)) throw new InboxError("validation_error", "tags: a list of { host, session }.", { field: "tags" });
@@ -1509,7 +1510,7 @@ export function createInboxLiveSessions(options: {
       agents ??= mcpAgents();
       const agent = agents.find((candidate) => candidate.session === session && (host === undefined || host === candidate.host));
       // One that was connected and is not now has ended, though it wrote through MCP too.
-      const ended = keepEnded && !!agent && !!entry && !isLive(entry) && !isWakeFallback(session, entry);
+      const ended = !!agent && !!entry && !isLive(entry) && !isWakeFallback(session, entry);
       if (agent && !ended) {
         const deleted = keepEnded && isPlainTag(item) && options.deleted?.(session, agent.last_at) === true;
         out.push({ host: agent.host, session, ...(agent.name ? { name: agent.name } : {}), ...labeled, wakes: options.started?.(session) === true, ...(deleted ? { ended: true } : {}) });

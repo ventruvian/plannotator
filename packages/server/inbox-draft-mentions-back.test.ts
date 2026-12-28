@@ -19,20 +19,23 @@ const dir = mkdtempSync(join(tmpdir(), "plannotator-draft-mentions-back-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const THREAD = "msg_01ARZ3NDEKTSV4RRFFQ69G5FAV";
-const WORDS = "Read Retry worker first, @Codex";
+const WORDS = "Read Retry worker first, @Codex and @Claude Code";
 const MENTION = { thread_id: THREAD, title: "Retry worker", label: "Retry worker", at: 5 };
 const SENT = inboxThreadMentionWords(WORDS, [MENTION]);
+/** What a Send carries of its agents: To's own by its name in the words, one the words name, one only added in To. */
+const AGENTS = { recipient_tag: { host: "claude-code", session: "ses_claude", label: "Claude Code" }, tags: [{ host: "codex", session: "ses_codex", label: "Codex" }, { host: "pi", session: "ses_pi" }] };
+const NAMED = [{ session: "ses_claude", label: "Claude Code" }, { session: "ses_codex", label: "Codex" }];
 
 test("Send later's Cancel gives back the words, the mention and the agents the words name", () => {
-  const record = { kind: "new", request: { body: SENT, uploads: [], tags: [{ host: "codex", session: "ses_codex", label: "Codex" }, { host: "pi", session: "ses_pi" }] } } as unknown as InboxLater;
+  const record = { kind: "new", request: { body: SENT, uploads: [], ...AGENTS } } as unknown as InboxLater;
   const draft = laterPutBack({ dir } as unknown as InboxStore, record);
-  expect(draft).toMatchObject({ body: WORDS, mentions: [MENTION], tags: [{ session: "ses_codex", label: "Codex" }] });
+  expect(draft).toMatchObject({ body: WORDS, mentions: [MENTION], tags: NAMED });
 });
 
 test("a held Send that could not go keeps the words, the mention and the agents the words name in Drafts", () => {
-  const entry = { route: "messages", body: { body: SENT, tags: [{ host: "codex", session: "ses_codex", label: "Codex" }, { host: "pi", session: "ses_pi" }] } } as unknown as OutboxEntry;
+  const entry = { route: "messages", body: { body: SENT, ...AGENTS } } as unknown as OutboxEntry;
   keepUnsentInDrafts(dir, entry, "2026-12-28T04:00:00.000Z");
-  expect(listInboxDrafts(dir).find((draft) => draft.updated_at === "2026-12-28T04:00:00.000Z")).toMatchObject({ body: WORDS, mentions: [MENTION], tags: [{ session: "ses_codex", label: "Codex" }] });
+  expect(listInboxDrafts(dir).find((draft) => draft.updated_at === "2026-12-28T04:00:00.000Z")).toMatchObject({ body: WORDS, mentions: [MENTION], tags: NAMED });
 });
 
 test("Send later's Cancel of a reply gives back the words and the mention, before the words typed since", () => {

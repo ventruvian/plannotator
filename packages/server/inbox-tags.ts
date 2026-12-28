@@ -66,6 +66,12 @@ export function tagsByMode(value: unknown, resolved: readonly InboxTag[], nameOf
   };
 }
 
+/**
+ * The agents a New message's words name, for the draft it comes back as: To's own (`recipient_tag`), then the others.
+ * The draft keeps those with a `label` that stands in its words, so none that was only added in To.
+ */
+export const namedInWords = (sent: { recipient_tag?: unknown; tags?: unknown }): unknown[] => [sent.recipient_tag, ...(Array.isArray(sent.tags) ? sent.tags : [])];
+
 /** One session the person may tag, as the window reads it. */
 export interface InboxTaggableSession {
   session: string;

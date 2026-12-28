@@ -16,6 +16,11 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { INBOX_BUILTIN_SKILL_ROOT } from "@plannotator/core/inbox-review";
+import { composeInboxSkillsBlock, inboxBuiltinSkillContent } from "@plannotator/core/inbox-skills-compose";
+import { INBOX_MESSAGE_SKILL_AUDIENCE } from "@plannotator/core/skill-reference-block";
+import type { SkillCatalogEntry } from "@plannotator/core/skill-references-render";
+import { SWARM_SKILL } from "@plannotator/core/swarm-skill";
 import type { InboxListRow, InboxThread } from "@plannotator/core/inbox-types";
 import {
   INBOX_ADDED_INSTRUCTION,
@@ -111,6 +116,8 @@ async function row(server: InboxServer, threadId: string): Promise<InboxListRow>
 
 const CLAUDE = { host: "claude-code", name: "Claude Code", wakes: true };
 const CODEX = { host: "codex", name: "Codex", wakes: false };
+const SWARM_REF = { name: SWARM_SKILL.name, root: INBOX_BUILTIN_SKILL_ROOT, humanOnly: true } as SkillCatalogEntry;
+const SWARM_BLOCK = composeInboxSkillsBlock([SWARM_REF], new Map([[SWARM_SKILL.name, inboxBuiltinSkillContent(SWARM_REF, false)!]]), INBOX_MESSAGE_SKILL_AUDIENCE);
 
 describe("tags in a reply", () => {
   test("the owner and every tagged session are each handed the one reply once, with the right wake; a tagged agent's read never swallows the owner's wake", async () => {
@@ -678,11 +685,11 @@ describe("tags in a New message, Swarm off", () => {
     const { server, project, infra } = await setup();
     await poll(server, "ses-claude", "claude-code", project);
     await poll(server, "ses-pi", "pi", infra);
-    const send = (key: string, body: string, tags: unknown) =>
+    const send = (key: string, body: string, tags: unknown, more: Record<string, unknown> = {}) =>
       fetch(`${base(server)}/api/inbox/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ serverSession: server.serverSession, to: { host: "claude-code", session: "ses-claude" }, body, idempotency_key: key, tags }),
+        body: JSON.stringify({ serverSession: server.serverSession, to: { host: "claude-code", session: "ses-claude" }, body, idempotency_key: key, tags, ...more }),
       });
     /** The words the agent is handed. */
     const wake = async (session: string, host: string, root: string) => inboxWakeText((await poll(server, session, host, root))[0]!);
@@ -700,6 +707,53 @@ describe("tags in a New message, Swarm off", () => {
     const added = (await (await send("k2", "Split the export with @Pi", [{ ...PI, mode: "add" }])).json()) as { thread_id: string };
     expect((await thread(server, added.thread_id)).messages[0]!.tags).toEqual([{ ...PI, wakes: true, joined: true }]);
     expect(await wake("ses-pi", "pi", infra)).toContain(INBOX_ADDED_INSTRUCTION);
+  });
+
+  test.each(["", "swarm"])("one that polled, wrote through a tool and ended is refused by name, and nothing is written; one that only reads through MCP is asked (experimental: %p)", async (experimental) => {
+    const had = process.env.PLANNOTATOR_EXPERIMENTAL;
+    process.env.PLANNOTATOR_EXPERIMENTAL = experimental;
+    try {
+      let now = Date.now();
+      const { server, client, project, infra } = await setup({ sessionsNow: () => now });
+      const threads = [];
+      for (const session of ["ses-codex", "ses-reader"]) threads.push((await agentSends(client, project, session, `${session} looked.`, CODEX)).thread_id);
+      await poll(server, "ses-codex", "codex", infra);
+      now += INBOX_SESSION_LIVE_MS + 1_000;
+      await poll(server, "ses-claude", "claude-code", project);
+      const send = (key: string, body: string, tags: unknown) =>
+        fetch(`${base(server)}/api/inbox/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ serverSession: server.serverSession, to: { host: "claude-code", session: "ses-claude" }, body, idempotency_key: key, tags }),
+        });
+      const gone = { host: "codex", session: "ses-codex", label: "Codex" };
+      for (const [key, words, tag] of [
+        ["ask", "@Codex which formats?", gone],
+        // As a reopened draft names one the window does not know.
+        ["by id", "@Codex which formats?", { session: "ses-codex", label: "Codex" }],
+        ["add", "Split it with @Codex", { ...gone, mode: "add" }],
+        ["the badge", `Split it with @Codex\n\n${SWARM_BLOCK}`, { ...gone, mode: "add" }],
+      ] as const) {
+        const refused = await send(key, words, [tag]);
+        expect([key, refused.status, await refused.json()]).toMatchObject([key, 409, { code: "session_not_live", error: expect.stringContaining("Codex is not running any more: nothing was sent.") }]);
+      }
+      const list = (await (await fetch(`${base(server)}/api/inbox/threads`)).json()) as { sections: { threads: InboxListRow[] }[] };
+      expect(list.sections.flatMap((s) => s.threads.map((t) => t.thread_id)).sort()).toEqual(threads.sort());
+      const reader = { host: "codex", session: "ses-reader", label: "Codex" };
+      const asked = (await (await send("reader", "@Codex which formats?", [reader])).json()) as { thread_id: string };
+      expect((await thread(server, asked.thread_id)).messages[0]!.tags).toEqual([{ ...reader, name: "Codex", wakes: false }]);
+    } finally {
+      if (had === undefined) delete process.env.PLANNOTATOR_EXPERIMENTAL;
+      else process.env.PLANNOTATOR_EXPERIMENTAL = had;
+    }
+  });
+
+  test("To's own agent named too: kept with its name in the words, so a message taken back asks it still, and it is one delivery", async () => {
+    const { server, project, send } = await start();
+    const sent = (await (await send("k1", "@Claude Code plan the export", undefined, { recipient_tag: { host: "claude-code", session: "ses-claude", label: "Claude Code" } })).json()) as { thread_id: string };
+    expect((await thread(server, sent.thread_id)).messages[0]).toMatchObject({ recipient_tag: { host: "claude-code", session: "ses-claude", label: "Claude Code" } });
+    const handed = await poll(server, "ses-claude", "claude-code", project);
+    expect(handed.map((command) => [command.id, "tagged" in command])).toEqual([[sent.thread_id, false]]);
   });
 
   test("one in Conductor's cloud, which can't read the Inbox, is asked and never added", () => {
