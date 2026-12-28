@@ -303,7 +303,7 @@ test.skipIf(!hasDom)('a live session: a draft saved with nobody in To reopens wi
   expect(typeof send.body.draft_id).toBe('string');
   await until(() => document.querySelector('[data-inbox-toast]')?.textContent?.includes('Sent to Claude Code') === true, 'the Sent toast');
   // One short line: the project, no trailing sentence; the live region still says the whole of it.
-  const detail = document.querySelector('[data-inbox-toast] .ib-tdetail')?.textContent ?? '';
+  const detail = document.querySelector('[data-inbox-toast] [data-toast-name]')?.textContent ?? '';
   expect(detail).toMatch(/^in \S/);
   expect(detail).not.toContain('next turn');
   await until(() => /^Sent to Claude Code in .+\. It takes it as its next turn\.$/.test(document.querySelector('[data-inbox-live]')?.textContent ?? ''), 'the live region says the whole sentence');
@@ -510,7 +510,7 @@ test.skipIf(!hasDom)('Send lights the new thread\'s row once, and only it', asyn
 async function reopenRefused() {
   await until(() => dialog() === null, 'the dialog gone with its Send');
   await until(() => document.querySelector('[data-toast-action]')?.textContent === 'Reopen', 'the refusal');
-  const said = document.querySelector('[data-inbox-toast] .ib-tsay')!.textContent;
+  const said = document.querySelector('[data-inbox-toast] .ib-tell-say')!.textContent;
   act(() => (document.querySelector('[data-toast-action]') as HTMLButtonElement).click());
   await until(() => dialog() !== null, 'the dialog again');
   return said;

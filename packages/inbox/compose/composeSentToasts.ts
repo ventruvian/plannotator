@@ -6,18 +6,18 @@ import { hostLabel } from './model';
 
 type Toast = Omit<InboxToastModel, 'id'>;
 
-export function sentToast(sent: ComposeSent, onOpen: () => void): Toast {
+export function sentToast(sent: ComposeSent, onOpen: (() => void) | null): Toast {
   const agent = hostLabel(sent.host, sent.runtime);
   return {
     icon: 'check',
     // A launch (New <agent> session) starts the agent; its thread's run line says the rest.
     lead: sent.launched ? `Starting ${agent}` : `Sent to ${agent}`,
     // The thread's own line says Queued / Sending / Delivered. A long project name is cut on screen (Toast.tsx), never in speech.
-    detail: `in ${sent.projectName}`,
+    name: `in ${sent.projectName}`,
     speech: sent.launched
       ? `Starting ${agent} in ${sent.projectName}. Your message is its first turn.`
       : `Sent to ${agent} in ${sent.projectName}. It takes it as its next turn.`,
-    action: { label: 'Open', onPress: onOpen },
+    ...(onOpen ? { action: { label: 'Open', onPress: onOpen } } : {}),
   };
 }
 
