@@ -634,6 +634,13 @@ for (const engine of ENGINES) {
       await field.focus();
       await keyboardUp(page, engine.up, size.keyboard);
       await sheet.locator('.ib-cp-foot [data-compose-send]').tap();
+      // The sheet closed with its Send, and the keyboard with it: the toast's Reopen brings both back.
+      await expect(sheet).toHaveCount(0);
+      await keyboardDown(page);
+      await page.locator('[data-toast-action]', { hasText: 'Reopen' }).tap();
+      await expect(field).toHaveValue(MESSAGE);
+      await field.focus();
+      await keyboardUp(page, engine.up, size.keyboard);
       const error = sheet.locator('[data-compose-error]');
       await expect(error).toBeVisible();
       const l = await read(page);

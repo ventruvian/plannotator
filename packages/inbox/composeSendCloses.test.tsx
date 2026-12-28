@@ -426,3 +426,28 @@ test.skipIf(!hasDom)('To on a linked computer: the same. Refused there, Reopen s
   expect(sends[1]).toEqual(sends[0]!);
   await until(async () => (await drafts()).length === 0, 'no draft left');
 });
+
+test.skipIf(!hasDom)('a reopened draft with a file: refused, Reopen still has the file, and the next Send carries it', async () => {
+  const { serverSession } = await read<{ serverSession: string }>('/api/inbox/settings');
+  const up = JSON.parse((await loopback(`/api/inbox/uploads?name=plan.txt&serverSession=${serverSession}`, 'POST', 'the plan')).text) as { upload: { upload_id: string } };
+  const id = `drf_${'2'.repeat(26)}`;
+  expect((await loopback(`/api/inbox/drafts/${id}`, 'POST', JSON.stringify({ serverSession, body: 'Read the plan.', to: { host: 'claude-code', session: 'ses_a' }, project: { id: project.id, name: 'x', root: project.root }, files: [up.upload.upload_id], base: null }))).status).toBe(200);
+  answerSend = () => refused('session_not_live', 'gone');
+  await renderApp();
+  await until(() => host!.querySelector('[data-drafts-nav]') !== null, 'Drafts');
+  press(host!.querySelector('[data-drafts-nav]'));
+  await until(() => host!.querySelector(`[data-draft-id="${id}"]`) !== null, 'the draft row');
+  press(host!.querySelector(`[data-draft-id="${id}"] .ib-draft-open`));
+  await until(() => inDialog('[data-compose-to="ses_a"]') !== null, 'the draft open');
+  pressSend();
+  await until(() => toastAction()?.textContent === 'Reopen', 'the refusal');
+  press(toastAction());
+  await until(() => dialog() !== null, 'the dialog again');
+  expect(dialog()!.textContent).toContain('plan.txt');
+  answerSend = () => null;
+  pressSend();
+  await until(() => toastAction()?.textContent === 'Open', 'sent');
+  expect(sends[1]).toEqual(sends[0]!);
+  expect(sends[1]!.uploads).toEqual([up.upload.upload_id]);
+  expect(await drafts()).toEqual([]);
+});
