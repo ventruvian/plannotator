@@ -174,6 +174,17 @@ async function keyboardDown(page: Page): Promise<void> {
   await expect(root(page)).not.toHaveAttribute('data-ib-keyboard', /.*/);
 }
 
+/** The sheet closed with its Send, and the keyboard with it. The Send was refused: the toast's Reopen brings both back. */
+async function reopenRefused(page: Page, up: Keyboard, height: number): Promise<void> {
+  const field = sheetOf(page).locator('[data-compose-text] textarea');
+  await expect(sheetOf(page)).toHaveCount(0);
+  await keyboardDown(page);
+  await page.locator('[data-toast-action]', { hasText: 'Reopen' }).tap();
+  await expect(field).toHaveValue(MESSAGE);
+  await field.focus();
+  await keyboardUp(page, up, height);
+}
+
 async function openCompose(page: Page, pick = true): Promise<void> {
   await page.goto(world.url);
   await page.locator('.ib-lhead [data-open-compose]').click();
@@ -634,13 +645,7 @@ for (const engine of ENGINES) {
       await field.focus();
       await keyboardUp(page, engine.up, size.keyboard);
       await sheet.locator('.ib-cp-foot [data-compose-send]').tap();
-      // The sheet closed with its Send, and the keyboard with it: the toast's Reopen brings both back.
-      await expect(sheet).toHaveCount(0);
-      await keyboardDown(page);
-      await page.locator('[data-toast-action]', { hasText: 'Reopen' }).tap();
-      await expect(field).toHaveValue(MESSAGE);
-      await field.focus();
-      await keyboardUp(page, engine.up, size.keyboard);
+      await reopenRefused(page, engine.up, size.keyboard);
       const error = sheet.locator('[data-compose-error]');
       await expect(error).toBeVisible();
       const l = await read(page);
@@ -720,6 +725,7 @@ for (const engine of ENGINES) {
       await field.focus();
       await expect(sheet.locator('.ib-cp-thread')).toBeVisible();
       await sheet.locator('.ib-cp-foot [data-compose-send]').tap();
+      await reopenRefused(page, engine.up, size.keyboard);
       await expect(sheet.locator('[data-compose-thread-name-error]')).toBeVisible();
       // The thread that has the name, as a pill, and the way through: one line, inside the sheet, whatever the name's length.
       const pill = sheet.locator('[data-compose-thread-pill]');
