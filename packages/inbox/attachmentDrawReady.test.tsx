@@ -167,7 +167,9 @@ test.skipIf(!hasDom)("a code file draws once its grammar is in, in Pierre's them
   const text = 'local x = 1\nprint(x)\n';
   await openPane(file('init.lua', 'code', text), text);
   expect(pierre.asked).toEqual(expect.arrayContaining(['lua pierre-dark', 'lua pierre-light']));
-  // Held: Pierre's file view is not mounted, so it cannot paint the lines plain.
+  // Held: Pierre's file view is loaded but not mounted, so it cannot paint the lines plain.
+  await act(async () => void (await lazyParts.codeFileReady()));
+  await ticks();
   expect(host!.querySelector('[data-code-view]') !== null).toBe(false);
   await act(async () => pierre.release());
   await until(() => host!.querySelector('[data-code-view]') !== null);

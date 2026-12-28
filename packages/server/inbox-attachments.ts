@@ -78,9 +78,9 @@ function shownAsMarkdown(text: string, asciidoc: boolean): string {
   if (!asciidoc) return text;
   return parseAsciidocToBlocks(text)
     .filter((block) => block.type !== "code")
-    .flatMap((block) => inboxMessageImageRefsInOrder(block.content.replace(/<img\b|~{3,}/gi, " ")))
+    .flatMap((block) => inboxMessageImageRefsInOrder(block.content.replace(/<img\b|^ {0,3}~{3,}/gim, " ")))
     .map((src) => `![](${src})`)
-    .join("\n");
+    .join("\n\n");
 }
 
 /** An AsciiDoc file: its window draws it as a document, with a Markdown file's pictures and links. */
