@@ -6,9 +6,8 @@
  * - With a host's own tags part: its picker opens on `@`, and the field's status line says the host's `words`.
  * - `enterPicks` (a box whose Enter sends): Enter on a name being typed takes the list's first row and never reaches
  *   the host; a whole skill name, or a bare `/`, reaches it. Without it, a list nobody arrowed into takes no Enter.
- * - A name in the words: reported as it stands there, so a host finds it in what it sends; tagged again from a kept
- *   draft by the label it had (`restoreLabels`), never in place of another agent now called that; and drawn as plain
- *   words when the host says it gets nothing (`plain`).
+ * - A name in the words: reported as it stands there, so a host finds it in what it sends; and tagged again from a kept
+ *   draft by the label it had (`restoreLabels`), never in place of another agent now called that.
  *
  * DOM-gated: runs under DOM_TESTS=1 (happy-dom), from tests/dom-test-list.txt.
  */
@@ -229,13 +228,4 @@ test.skipIf(!hasDom)('a kept draft’s agent taken out of the words is not back 
   // The host's list is read again.
   await act(async () => setTags({ ...tags, options: [{ ...HELPER }, { ...other }] }));
   expect(reported).toEqual({ ses_bo: 'Fix login' });
-});
-
-test.skipIf(!hasDom)('a name the host says gets nothing is drawn as plain words, and stays tagged', async () => {
-  const tags = { options: [HELPER], onChange, restore: ['ses_ada'] };
-  await open({ parts: { tags: HOST_TAGS }, kept: 'ask @Ada today', tags });
-  expect(chips()).toEqual(['@Ada']);
-  await act(async () => setTags({ ...tags, plain: new Set(['ses_ada']) }));
-  expect(chips()).toEqual([]);
-  expect(reported).toEqual({ ses_ada: 'Ada' });
 });

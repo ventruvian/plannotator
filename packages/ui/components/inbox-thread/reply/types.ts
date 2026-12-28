@@ -437,8 +437,6 @@ export interface FieldTags {
   restore?: readonly string[];
   /** The label each of them has in those words, by session: its own can have changed since. Absent: its label now. */
   restoreLabels?: ReadonlyMap<string, string>;
-  /** Sessions the text still names that get nothing (New message: taken out of To): their names are drawn as plain words. */
-  plain?: ReadonlySet<string>;
   /** The one line under the field while the text tags an agent that does not own the thread. Absent: the Notes part. */
   note?: (props: { id: string; tagged: readonly TagOption[]; focusField: () => void }) => ReactNode;
 }
