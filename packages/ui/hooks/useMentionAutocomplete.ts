@@ -3,6 +3,7 @@ import type React from 'react';
 import {
   applyMentionPick,
   mentionMatches,
+  mentionToken,
   mentionTrigger,
   survivingMentions,
   type MentionPerson,
@@ -111,12 +112,16 @@ export function useMentionAutocomplete(options: {
   // A token the author deleted stops being a tag, so the body and the
   // reported ids never disagree about who was named.
   const restoreKey = source?.restoreIds?.join('\n') ?? '';
+  const restored = useRef(new Set<string>());
   useEffect(() => {
     if (!restoreKey) return;
     const ids = new Set(restoreKey.split('\n'));
     const labels = source?.restoreLabels;
     const back = (source?.people ?? []).filter((person) => ids.has(person.id)).map((person) => (labels?.has(person.id) ? { ...person, label: labels.get(person.id)! } : person));
-    if (back.length > 0) setTagged((prev) => [...prev, ...back.filter((person) => !prev.some((p) => p.id === person.id))]);
+    // Tagged again before, taken out since, and another one in the words is called what it was: the name is that one's.
+    const again = new Set(labels && restored.current);
+    for (const person of back) restored.current.add(person.id);
+    if (back.length > 0) setTagged((prev) => [...prev, ...back.filter((person) => !prev.some((p) => p.id === person.id || (again.has(person.id) && mentionToken(p) === mentionToken(person))))]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restoreKey, source?.people]);
   const survivors = useMemo(() => (wordsAway ? tagged : survivingMentions(text, tagged)), [text, tagged, wordsAway]);

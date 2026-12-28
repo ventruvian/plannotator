@@ -41,7 +41,7 @@ import { HumanOnlySkillNotice, SkillReferenceMenu } from '../../SkillReferenceMe
 import { useMentionAutocomplete } from '../../../hooks/useMentionAutocomplete';
 import { useSkillReferenceAutocomplete } from '../../../hooks/useSkillReferenceAutocomplete';
 import type { SkillCatalogEntry } from '../../../utils/skillReferences';
-import type { MentionPerson, MentionSource } from '../../../utils/mentions';
+import { sanitizeMentionLabel, type MentionPerson, type MentionSource } from '../../../utils/mentions';
 import { holdsImeEscape, isImeCompositionKey } from '../../../utils/commentSubmitKey';
 import type { ComposerCommand, FieldMentionReader, FieldMentionsHost, FieldParts, FieldTags, FieldThreadMentions, FieldThreadPicker, FieldThreadPickerHost, FieldVoiceHandle, FieldVoiceParts, FieldWords, ReplyMentionsScope } from '../reply/types';
 import { REPLY_BOX_WORDS } from '../reply/words';
@@ -256,7 +256,7 @@ export function ComposerFieldBase<Scope extends ReplyMentionsScope = ReplyMentio
             // Only a bare `@` with nobody to offer says so; a query nobody matches closes the picker (prose after a tag).
             emptyNotice: options.length === 0 ? tagsNone : null,
             tokenClassName: TAG_TOKEN_CLASS,
-            onMentionsChange: (ids, mentions) => onTagsChange?.(ids, new Map(mentions.map((m) => [m.id, m.label]))),
+            onMentionsChange: (ids, mentions) => onTagsChange?.(ids, new Map(mentions.map((m) => [m.id, sanitizeMentionLabel(m.label)]))),
             ...(tagsRestore && tagsRestore.length > 0 ? { restoreIds: tagsRestore, ...(tagsRestoreLabels ? { restoreLabels: tagsRestoreLabels } : {}) } : {}),
             // A session on an older Plannotator: nothing is inserted; say why.
             onPickBlocked: (person) => setAnnounce(`${person.label}: ${tagsPart.updateWords}.`),

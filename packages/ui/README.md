@@ -667,7 +667,8 @@ in 0.42.0 (proven by diffing the mounted `outerHTML` against the base commit).
   picks again, unless `MentionSource.restoreIds?` names the ids its words tag
   (each comes back while its token stands; `restoreLabels?`, by id, is the
   label written then, for a person whose label can change while the draft
-  waits). `onMentionsChange(ids, mentions)` also gives the survivors as people,
+  waits; with it, one the author took out does not come back once another
+  tagged person has that token). `onMentionsChange(ids, mentions)` also gives the survivors as people,
   each with the label its token has. No source → no overlay element at all.
 - **Agents in the `@` picker** (ui 0.53.1; the Plannotator
   Inbox's agent tags): `MentionSource.kinds?: ('user' | 'agent')[]` (absent →

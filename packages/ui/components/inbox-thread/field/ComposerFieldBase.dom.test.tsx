@@ -6,6 +6,9 @@
  * - With a host's own tags part: its picker opens on `@`, and the field's status line says the host's `words`.
  * - `enterPicks` (a box whose Enter sends): Enter on a name being typed takes the list's first row and never reaches
  *   the host; a whole skill name, or a bare `/`, reaches it. Without it, a list nobody arrowed into takes no Enter.
+ * - A name in the words: reported as it stands there, so a host finds it in what it sends; tagged again from a kept
+ *   draft by the label it had (`restoreLabels`), never in place of another agent now called that; and drawn as plain
+ *   words when the host says it gets nothing (`plain`).
  *
  * DOM-gated: runs under DOM_TESTS=1 (happy-dom), from tests/dom-test-list.txt.
  */
@@ -44,12 +47,16 @@ const HOST_TAGS: FieldTagsPart = {
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 let changes: string[] = [];
+/** The tags last reported: each session's label in the words. */
+let reported: Record<string, string> = {};
+let setTags: (tags: FieldTags) => void = () => {};
 /** The keys no list took. */
 let hostKeys: string[] = [];
 
 beforeEach(() => {
   if (!hasDom) return;
   changes = [];
+  reported = {};
   hostKeys = [];
   catalog.resetSkillCatalogCache();
   catalog.setSkillCatalogTransport(async () => SKILLS);
@@ -66,8 +73,18 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-function Field({ parts, words, enterPicks }: { parts?: FieldParts; words?: Partial<FieldWords>; enterPicks?: boolean }) {
-  const [value, setValue] = useState('');
+interface FieldProps {
+  parts?: FieldParts;
+  words?: Partial<FieldWords>;
+  enterPicks?: boolean;
+  kept?: string;
+  tags?: FieldTags;
+}
+
+function Field({ parts, words, enterPicks, kept = '', tags: first = TAGS }: FieldProps) {
+  const [value, setValue] = useState(kept);
+  const [tags, change] = useState(first);
+  setTags = change;
   return (
     <ComposerFieldBase
       value={value}
@@ -78,7 +95,7 @@ function Field({ parts, words, enterPicks }: { parts?: FieldParts; words?: Parti
       placeholder="Write"
       ariaLabel="Write"
       destination="your note"
-      tags={TAGS}
+      tags={tags}
       parts={parts}
       words={words}
       enterPicks={enterPicks}
@@ -87,7 +104,7 @@ function Field({ parts, words, enterPicks }: { parts?: FieldParts; words?: Parti
   );
 }
 
-async function open(props: { parts?: FieldParts; words?: Partial<FieldWords>; enterPicks?: boolean } = {}): Promise<HTMLTextAreaElement> {
+async function open(props: FieldProps = {}): Promise<HTMLTextAreaElement> {
   host = document.createElement('div');
   document.body.appendChild(host);
   await act(async () => {
@@ -170,4 +187,55 @@ test.skipIf(!hasDom)('elsewhere a list nobody arrowed into takes no Enter', asyn
   const el = await open({ parts: { tags: HOST_TAGS } });
   await type(el, '/read');
   expect(await enter(el)).toEqual({ value: '/read', reached: 1 });
+});
+
+const onChange: FieldTags['onChange'] = (ids, labels) => void (reported = Object.fromEntries(ids.map((id) => [id, labels.get(id)!])));
+const chips = () => [...host!.querySelectorAll('.ib-tg-tok')].map((el) => el.textContent);
+
+async function write(el: HTMLTextAreaElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, value);
+    el.setSelectionRange(value.length, value.length);
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+  });
+}
+
+test.skipIf(!hasDom)('a picked name is reported as it stands in the words', async () => {
+  const el = await open({ parts: { tags: HOST_TAGS }, enterPicks: true, tags: { options: [{ ...HELPER, label: 'Ada [old  app]' }], onChange } });
+  await type(el, '@Ad');
+  await enter(el);
+  expect(el.value).toContain('@Ada');
+  expect(el.value).toContain(`@${reported.ses_ada}`);
+});
+
+test.skipIf(!hasDom)('a kept draft’s agent is tagged again by the name it had there, or by its name now for a host that kept none', async () => {
+  await open({ parts: { tags: HOST_TAGS }, kept: 'ask @Fix login today', tags: { options: [HELPER], onChange, restore: ['ses_ada'], restoreLabels: new Map([['ses_ada', 'Fix login']]) } });
+  expect(reported).toEqual({ ses_ada: 'Fix login' });
+  expect(chips()).toEqual(['@Fix login']);
+  await act(async () => root!.unmount());
+  await open({ parts: { tags: HOST_TAGS }, kept: 'ask @Ada today', tags: { options: [HELPER], onChange, restore: ['ses_ada'] } });
+  expect(reported).toEqual({ ses_ada: 'Ada' });
+});
+
+test.skipIf(!hasDom)('a kept draft’s agent taken out of the words is not back for another one now called that', async () => {
+  const other = { ...HELPER, id: 'ses_bo', label: 'Fix login' };
+  const tags = { onChange, restore: ['ses_ada'], restoreLabels: new Map([['ses_ada', 'Fix login']]) };
+  const el = await open({ parts: { tags: HOST_TAGS }, enterPicks: true, kept: 'ask @Fix login', tags: { ...tags, options: [HELPER, other] } });
+  expect(reported).toEqual({ ses_ada: 'Fix login' });
+  await write(el, 'ask ');
+  await type(el, '@Fi');
+  await enter(el);
+  expect(reported).toEqual({ ses_bo: 'Fix login' });
+  // The host's list is read again.
+  await act(async () => setTags({ ...tags, options: [{ ...HELPER }, { ...other }] }));
+  expect(reported).toEqual({ ses_bo: 'Fix login' });
+});
+
+test.skipIf(!hasDom)('a name the host says gets nothing is drawn as plain words, and stays tagged', async () => {
+  const tags = { options: [HELPER], onChange, restore: ['ses_ada'] };
+  await open({ parts: { tags: HOST_TAGS }, kept: 'ask @Ada today', tags });
+  expect(chips()).toEqual(['@Ada']);
+  await act(async () => setTags({ ...tags, plain: new Set(['ses_ada']) }));
+  expect(chips()).toEqual([]);
+  expect(reported).toEqual({ ses_ada: 'Ada' });
 });
