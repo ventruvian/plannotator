@@ -42,6 +42,11 @@ let answerSend: (send: Sent) => Promise<Answer | null> | Answer | null;
 let launch: Record<string, unknown> | null;
 let refuseDrafts: boolean;
 let refuseLater: Answer | null;
+/** A linked computer's launch block (null: no computer is linked), answered through the forward. */
+let mini: Record<string, unknown> | null;
+const SELF = 'ibx_01ARZ3NDEKTSV4RRFFQ69G5FAV';
+const MINI = 'ibx_01ARZ3NDEKTSV4RRFFQ69G5FAW';
+const machine = (id: string, name: string, over = {}) => ({ id, name, self: false, state: 'online', since: '2026-12-01T09:00:00.000Z', reason: null, version: '0.29.0', address: null, both_ways: true, waiting: 0, list_cursor: 1, snoozes: true, launch: true, ...over });
 
 function loopback(path: string, method = 'GET', body?: string, headers: Record<string, string> = {}): Promise<{ status: number; text: string }> {
   return new Promise((done, fail) => {
@@ -101,13 +106,16 @@ beforeEach(async () => {
   launch = null;
   refuseDrafts = false;
   refuseLater = null;
+  mini = null;
   savedFetch = globalThis.fetch;
   const json = ({ status, body }: Answer) => Response.json(body, { status });
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     const method = init?.method ?? 'GET';
     const body = init?.body ? String(init.body) : undefined;
-    if (method === 'POST' && path === '/api/inbox/messages') {
+    if (mini && path.startsWith('/api/inbox/machines')) return json({ status: 200, body: { self: SELF, machines: [machine(SELF, 'MacBook', { self: true, launch: null }), machine(MINI, 'Mac mini')] } });
+    if (mini && path.startsWith(`/api/inbox/m/${MINI}/sessions`)) return json({ status: 200, body: { serverSession: 't', home: '/Users/mini', projects: [], launch: mini } });
+    if (method === 'POST' && (path === '/api/inbox/messages' || path === `/api/inbox/m/${MINI}/messages`)) {
       const send = JSON.parse(body!) as Sent;
       sends.push(send);
       const said = await answerSend(send);
@@ -389,4 +397,32 @@ test.skipIf(!hasDom)('Send later goes with its own message: refused and reopened
   await until(async () => (await drafts()).length === 0, 'no draft left');
   expect(laterArmedAt('compose')).toBeNull();
   expect(sends).toEqual([]);
+});
+
+test.skipIf(!hasDom)('To on a linked computer: the same. Refused there, Reopen still starts it there; held for it, its own toast follows and no draft is left', async () => {
+  launch = STARTS();
+  mini = { agents: [{ agent: 'claude-code', name: 'Claude Code' }], projects: [{ id: 'prj_infra', name: 'infra', root: '/Users/mini/code/infra', exists: true }] };
+  answerSend = () => refused('agent_unavailable', "Claude Code can't be started on Mac mini.");
+  await renderApp();
+  await openCompose();
+  await pickStart();
+  press(inDialog('[data-compose-folder]'));
+  await until(() => inDialog('[data-compose-folder-option="prj_infra"]') !== null, "Mac mini's projects");
+  press(inDialog('[data-compose-folder-option="prj_infra"]'));
+  await until(() => inDialog(`[data-compose-folder] [data-compose-machine="${MINI}"]`) !== null, 'infra on Mac mini');
+  type('Rotate the staging password.');
+  pressSend();
+  await until(() => dialog() === null, 'the dialog gone');
+  await until(() => toastAction()?.textContent === 'Reopen', 'the refusal');
+  // The draft of a New message stays on this computer, wherever it goes.
+  expect((await drafts()).map((d) => d.body)).toEqual(['Rotate the staging password.']);
+  press(toastAction());
+  await until(() => inDialog(`[data-compose-folder] [data-compose-machine="${MINI}"]`) !== null, 'To still on Mac mini');
+
+  answerSend = () => ({ status: 202, body: { outbox: { key: 'k1', machine: MINI, route: 'messages', state: 'queued', queued_at: '2026-12-01T09:00:00.000Z', settled_at: null, status: null, answer: null }, machine: machine(MINI, 'Mac mini', { state: 'offline' }) } });
+  pressSend();
+  await until(() => toastAction()?.textContent === 'Cancel', 'the held toast');
+  expect(dialog()).toBeNull();
+  expect(sends[1]).toEqual(sends[0]!);
+  await until(async () => (await drafts()).length === 0, 'no draft left');
 });

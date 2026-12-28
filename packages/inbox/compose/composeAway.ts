@@ -6,7 +6,8 @@
  * as they were, on the step the refusal asks for (Trust and start's details, "Send to that thread"). Its words are on
  * the Inbox as a draft before it closes, so a reload or a toast nobody saw loses nothing.
  *
- * Each dialog has its own key, so a New message opened meanwhile is another one, with its own state.
+ * Each dialog has its own key, so a New message opened meanwhile is another one, with its own state. This is the
+ * window's side; the dialog's is composeLeaves.ts.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DraftView } from '../api';
@@ -89,7 +90,14 @@ export function useComposeAway() {
       if (one) set({ open: key, gone: now.current.gone.filter((other) => other !== one) });
       return one;
     },
-    find: (which: (one: AwayCompose) => boolean): AwayCompose | null => now.current.gone.find(which) ?? null,
+    /** The refused Send's dialog that wrote this draft: it holds more than the draft does. One whose draft changed since goes. */
+    keptFor: (draft: DraftView): AwayCompose | null => {
+      const { open, gone } = now.current;
+      const one = gone.find((other) => other.refused !== null && other.sending.draft?.id === draft.id) ?? null;
+      if (!one || one.sending.draft!.updated_at === draft.updated_at) return one;
+      set({ open, gone: gone.filter((other) => other !== one) });
+      return null;
+    },
   };
 }
 
@@ -116,7 +124,7 @@ export function useAwayToasts(input: {
   onReopen: (key: number) => void;
 }) {
   const { gone, composing, toast } = input;
-  /** The one of ours on screen, known by its words' object, and the Sends each kind was said for. */
+  /** The one of ours on screen, known by its words, and the Sends each kind was said for. */
   const up = useRef<{ key: number; lead: string; refusal: boolean } | null>(null);
   const said = useRef({ going: new Set<number>(), refused: new Set<number>() });
   const latest = useRef(input);

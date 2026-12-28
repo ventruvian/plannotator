@@ -250,9 +250,8 @@ import { adoptSavedReactions, hearReactionsEvent, onSavedReactionsFailed, reacti
 import type { SettingsSection } from './settingsRoute';
 import { hiddenKnownAnswers } from './feedbackKnown';
 import type { ComposeHeld, ComposeJoined, ComposeRequest, ComposeSent } from './compose/ComposeDialog';
-import { heldLaunchToast } from './compose/heldLaunch';
-import { useAwayToasts, useComposeAway, useDraftsNotSending, type ComposeSending } from './compose/composeAway';
-import { stillAt } from './coordinator/makeSentCoordinator';
+import { heldLaunchToast } from './compose/heldLaunch'; import { draftSavedToast, sentToast, tieSentThread } from './compose/composeSentToasts';
+import { useAwayToasts, useComposeAway, useDraftsNotSending, type ComposeSending } from './compose/composeAway'; import { stillAt } from './coordinator/makeSentCoordinator';
 import { ArtifactsWall } from './components/artifactsWallPart'; import { wallRowRoute } from './components/wallRows';
 import { readArtifactPins, sayArtifactMarks, sayArtifactPin } from './artifactPins';
 import { hearAgentFacesEvent, onAgentFaceRefused, readAgentFaces } from './agents/agentFaces';
@@ -2111,10 +2110,8 @@ function Inbox() {
   const { spent: launchTipSpent, tip: launchTip } = useLaunchTipClaim();
   const openCompose = (request: ComposeRequest, opener?: HTMLElement | null) => {
     composeOpener.current = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    // The draft of a Send that was refused: that same dialog, which holds more than its draft does, unless the draft changed since.
-    const kept = request.draft ? composeAway.find((one) => one.refused !== null && one.sending.draft?.id === request.draft!.id) : null;
-    if (kept && kept.sending.draft!.updated_at === request.draft!.updated_at) return reopenCompose(kept.key, composeOpener.current);
-    if (kept) composeAway.take((one) => one === kept);
+    const kept = request.draft ? composeAway.keptFor(request.draft) : null; // A refused Send's draft: its own dialog again.
+    if (kept) return reopenCompose(kept.key, composeOpener.current);
     setCompose(request);
   };
   /** A New message whose Send was refused, drawn again as it was (its toast's Reopen, or its row on the Drafts page). */
@@ -2216,23 +2213,10 @@ function Inbox() {
     });
     if (sent.draftId) void refreshDrafts();
     // A New coordinator's chat opens instead (makeSentCoordinator), unless the person went elsewhere meanwhile.
-    if (!sent.coordinator || (sent.from && !stillAt(sent.from))) showToast(
-      {
-        icon: 'check',
-        // A launch (New <agent> session) starts the agent; its thread's run line says the rest.
-        lead: sent.launched ? `Starting ${hostLabel(sent.host, sent.runtime)}` : `Sent to ${hostLabel(sent.host, sent.runtime)}`,
-        // The thread's own line says Queued / Sending / Delivered. A long project name is cut on screen (Toast.tsx), never in speech.
-        detail: `in ${sent.projectName}`,
-        speech: sent.launched
-          ? `Starting ${hostLabel(sent.host, sent.runtime)} in ${sent.projectName}. Your message is its first turn.`
-          : `Sent to ${hostLabel(sent.host, sent.runtime)} in ${sent.projectName}. It takes it as its next turn.`,
-        action: { label: 'Open', onPress: () => {
-          dismissToast();
-          go({ page: 'inbox', project: routeRef.current.page === 'inbox' ? routeRef.current.project : null, thread: sent.threadId });
-        } },
-      },
-      7000,
-    );
+    if (!sent.coordinator || (sent.from && !stillAt(sent.from))) showToast(sentToast(sent, () => {
+      dismissToast();
+      go({ page: 'inbox', project: routeRef.current.page === 'inbox' ? routeRef.current.project : null, thread: sent.threadId });
+    }), 7000);
   };
   /** "Send to that thread": compose's message went into the open thread that had the typed name; that thread opens. */
   const composeJoined = (joined: ComposeJoined) => {
@@ -2267,18 +2251,10 @@ function Inbox() {
     closeCompose();
     setDrafts((current) => [draft, ...current.filter((d) => d.id !== draft.id)]);
     void refreshDrafts();
-    showToast({
-      icon: 'check',
-      lead: 'Draft saved',
-      // Closing compose keeps what was written (approval "inbox-compose-escape-keeps"): Reopen brings it back as it
-      // was. One line on a phone too (design record "inbox-toasts-break-fixes").
-      detail: 'It never sends itself',
-      speech: 'Draft saved. It waits under Drafts and never sends itself.',
-      action: { label: 'Reopen', onPress: () => {
-        dismissToast();
-        openCompose({ draft }, opener?.isConnected ? opener : null);
-      } },
-    });
+    showToast(draftSavedToast(() => {
+      dismissToast();
+      openCompose({ draft }, opener?.isConnected ? opener : null);
+    }));
   };
   /** Delete a draft, with Undo: the window re-creates it from what it still holds (no soft delete on the server). */
   const deleteDraft = async (draft: DraftView, alreadyDeleted = false) => {
@@ -5886,10 +5862,7 @@ function Inbox() {
           request={request}
           away={away}
           onSending={(sending) => composeSending(request, sending)}
-          onRefused={(reason) => {
-            composeAway.refuse(key, reason);
-            void refreshDrafts();
-          }}
+          onRefused={(reason) => (composeAway.refuse(key, reason), void refreshDrafts())}
           phone={phone}
           current={composeCurrent}
           lastSent={lastSent}
@@ -5917,20 +5890,7 @@ function Inbox() {
               writeRoute({ page: 'inbox', reviews: reviewsScope(), project: null, thread: sent.threadId });
               pulls.reloadRows();
             }
-            // Create thread from a Board card: the new thread is linked to the card, so its Open thread goes there.
-            if (sent.cardId) {
-              void inboxApi
-                .editCard(sent.cardId, { op: 'link', thread_id: sent.threadId })
-                .then(() => refreshCards())
-                .catch(() => showToast({ icon: 'warn', lead: 'Sent, but not linked to the card', phoneLead: 'Not linked to the card', detail: 'Open the thread from the Inbox.' }, 7000));
-            }
-            // Launch an agent from Pull requests: the new thread is the PRs' agent's, so verdicts and Reply go there.
-            if (sent.pullKeys && sent.pullKeys.length > 0) {
-              void inboxApi
-                .pullOwner(sent.pullKeys, sent.threadId, sent.pullAsk ?? undefined)
-                .then(() => pulls.reload())
-                .catch(() => showToast({ icon: 'warn', lead: 'Sent, but not tied to the pull request', phoneLead: 'Not tied to the pull request', detail: 'Open the thread from the Inbox.' }, 7000));
-            }
+            tieSentThread(sent, { cards: () => refreshCards(), pulls: () => pulls.reload(), show: showToast });
           }}
           onSaved={composeSaved}
           onDeleted={(draft) => {

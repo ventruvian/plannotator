@@ -33,7 +33,7 @@ import { tildePath, whenTime } from '../format';
 import { Icon } from '../icons';
 import type { ComposeDialogProps } from './dialogProps';
 export type { ComposeDialogProps, ComposeRequest, ComposeTransport } from './dialogProps';
-import { AttachFilesButton, ComposeFileTiles, attachedAnnouncement, useComposeFiles, useFileDrop } from './ComposeFiles'; import { ComposeLaterSend, ComposePlus, composeSendLater, putBackComposeLater, takeComposeLater } from './composeLater';
+import { AttachFilesButton, ComposeFileTiles, attachedAnnouncement, useComposeFiles, useFileDrop } from './ComposeFiles'; import { ComposeLaterSend, ComposePlus, composeSendLater } from './composeLater'; import { useLeavesWithSend } from './composeLeaves';
 import { ToPicker } from './ToPicker';
 import { useSessionNames } from './sessionNames';
 import { ToSessionWords } from './ToSessionWords';
@@ -55,7 +55,7 @@ import { isLongPaste } from './pastedText';
 import { useComposeSessions } from './useComposeSessions';
 import { useMachineLaunches } from './useMachineLaunches';
 import { heldStartOf, useHeldReads, useHeldStarts } from './heldStart';
-import { EndedNote, EndedTo, HeldStartNote, NoAgentNote, StartNotes } from './ComposeNotes';
+import { DraftConflict, EndedNote, EndedTo, HeldStartNote, NoAgentNote, StartNotes } from './ComposeNotes';
 import { DraftFoot } from './DraftFoot';
 import { linkedToMachines } from './linkedToMachines';
 import { useLinkedTarget } from './useLinkedTarget';
@@ -112,7 +112,7 @@ import {
   projectWithAgent,
   type MachineLaunchProject,
 } from './model';
-import { takeHeldKeys } from '../keyHold'; import { newUuid } from '../uuid'; import { readRoute } from '../app/route';
+import { takeHeldKeys } from '../keyHold'; import { newUuid } from '../uuid';
 import { handoffKeys, pullHandoffAskLine, pullHandoffMessage, pullHandoffThreadName, pullLaunchAsk } from '../pulls/model';
 import { forgetUnsentReview, keepUnsentReview, localReviewAsk, localReviewMessage,localReviewName, reviewBoxPullAsk, walkthroughMessage, reviewDefaultTo, reviewLinkListed, reviewLinkStack, reviewPickInReview, reviewToWithChanges, reviewWorkHere, unsentReview, type ReviewBoxPull, type ReviewKind, type ReviewSummary } from './reviewBox';
 import { ReviewRows } from './ReviewRows';
@@ -130,10 +130,7 @@ const REVIEW_LINK_PAUSE_MS = 300;
 
 export function ComposeDialog(props: ComposeDialogProps) {
   const { request, phone, lastSent, home, transport } = props, current = request.project ?? props.current;
-  // Closed with its Send on its way, or refused since (composeAway.ts): everything below is kept, and nothing is drawn.
-  const away = props.away === true;
-  /** Set as it closes: the time it was to go at, and that its Send has not been answered. */
-  const left = useRef<{ at: string | null; waits: boolean } | null>(null);
+  const away = props.away === true; // Closed with its Send on its way, or refused since (composeAway.ts): all of it kept, nothing drawn.
   // New review keeps no draft: its words are a few, and what it reviews is chosen again in a moment.
   const box = request.review ?? null;
   const keepsDrafts = (transport?.drafts ?? true) && !box; // New coordinator's words too, its chip kept with them.
@@ -498,6 +495,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const [nameHolder, setNameHolder] = useState<ThreadNameHolder | null>(null);
   const [conflict, setConflict] = useState<DraftView | null>(null);
   const [busy, setBusy] = useState<null | 'send' | 'save' | 'delete'>(null);
+  const leaving = useLeavesWithSend(props, busy !== null, error ?? nameError); // New message closes as its Send goes.
 
   // A phone's To sheet takes the row, status and Cancel with it: no microphone stays open behind it. Choosing an agent
   // is part of writing, so To ends a take and keeps what was said; a take already on its way isn't a recording, and its
@@ -630,11 +628,10 @@ export function ComposeDialog(props: ComposeDialogProps) {
         dialog.setAttribute('open', '');
       }
     } else dialog.setAttribute('open', '');
-    const time = left.current?.at; // Reopened after a refusal: its time is picked again.
-    if (time) putBackComposeLater(time);
-    if (left.current && trustInfoOpen) trustChangedAt.current = Date.now(); // Its changed folder is shown only now.
+    const again = leaving.reopened();
+    if (again && trustInfoOpen) trustChangedAt.current = Date.now(); // The folder that changed is shown only now.
     // A plain New message starts on To (empty: the person picks first); a draft or "Message <host>" starts in the message.
-    if (!box && !left.current && (opening.focus === 'to' || (phone && co.on)) && toRef.current) {
+    if (!box && !again && (opening.focus === 'to' || (phone && co.on)) && toRef.current) {
       toRef.current.focus();
       return;
     }
@@ -794,13 +791,9 @@ export function ComposeDialog(props: ComposeDialogProps) {
         ...(transport ? {} : swarm.send),
       };
       const projectWords = start ? (startMachineName ? `${start.project.name} · ${startMachineName}` : start.project.name) : targetMachineName ? `${target!.project.name} · ${targetMachineName}` : target!.project.name;
-      const from = closes ? readRoute() : undefined;
-      if (closes) {
-        left.current = { at: takeComposeLater(), waits: true };
-        props.onSending!({ draft: draft && { id: draft.id, updated_at: autosave.base() ?? '' }, agent: hostLabel(start ? start.agent : target!.host, start ? undefined : target!.runtime), projectName: projectWords, launched: !!start, later: left.current.at !== null });
-      }
+      const gone = closes ? leaving.leave({ draft: draft && { id: draft.id, updated_at: autosave.base() ?? '' }, agent: hostLabel(start ? start.agent : target!.host, start ? undefined : target!.runtime), projectName: projectWords, launched: !!start }) : null;
       // Another machine's project (remote launch) or running agent: through the forward, so that machine's Inbox takes it.
-      if (!transport && (await composeSendLater(input, machine, closes ? left.current!.at : null))) return void (draft && void inboxApi.deleteDraft(draft.id).catch(() => {}), props.onClose()); // Send later: it starts at its time.
+      if (!transport && (await composeSendLater(input, machine, gone?.at))) return void (draft && void inboxApi.deleteDraft(draft.id).catch(() => {}), props.onClose()); // Send later: it starts at its time.
       const result = transport ? await transport.startThread(input) : await inboxApi.startThread(input, machine);
       // Drafts stay on this computer (the forward drops `draft_id`): the one this was sent from is done here.
       if (machine && draft) void inboxApi.deleteDraft(draft.id).catch(() => {});
@@ -817,7 +810,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
           }
         : { session: target!.session, host: target!.host, projectName: projectWords };
       if (box) forgetUnsentReview();
-      const sent: ComposeSent = { threadId: result.thread_id, session: sentTo.session, host: sentTo.host, ...(!start && target?.runtime ? { runtime: target.runtime } : {}), projectName: machine ? sentTo.projectName : (result.project?.name ?? sentTo.projectName), draftId: draft?.id ?? null, cardId: card?.id ?? null, pullKeys: pulls?.keys ?? null, pullAsk: boxPull ? reviewBoxPullAsk(box?.ask, body).kind : pulls ? pullLaunchAsk(body, pulls.ask_line) : null, ...(start ? { launched: true } : {}), ...(machine ? { machine } : {}), ...co.sent, madeCoordinator: result.coordinator ?? result.coordinator_error, ...(from ? { from } : {}) };
+      const sent: ComposeSent = { threadId: result.thread_id, session: sentTo.session, host: sentTo.host, ...(!start && target?.runtime ? { runtime: target.runtime } : {}), projectName: machine ? sentTo.projectName : (result.project?.name ?? sentTo.projectName), draftId: draft?.id ?? null, cardId: card?.id ?? null, pullKeys: pulls?.keys ?? null, pullAsk: boxPull ? reviewBoxPullAsk(box?.ask, body).kind : pulls ? pullLaunchAsk(body, pulls.ask_line) : null, ...(start ? { launched: true } : {}), ...(machine ? { machine } : {}), ...co.sent, madeCoordinator: result.coordinator ?? result.coordinator_error, ...(gone ? { from: gone.from } : {}) };
       for (const tell of [props.onSent, request.onSent, co.onSent, reviewWork.comments?.onSent]) tell?.(sent); // The review page's comments, only when they went (their own work).
     } catch (cause) {
       if (cause instanceof InboxHeldError && (start?.machine || targetOn) && props.onHeld) {
@@ -863,13 +856,6 @@ export function ComposeDialog(props: ComposeDialogProps) {
       setBusy(null);
     }
   };
-
-  // Closed with its Send, which did not go: the window says why, in the words above, and offers Reopen.
-  useEffect(() => {
-    if (!away || busy !== null || !left.current?.waits) return;
-    left.current.waits = false;
-    props.onRefused?.(error ?? nameError ?? 'The message was not sent. Send again to retry.');
-  }, [away, busy]);
 
   /**
    * "Send to that thread": the message, with its files, goes into the open thread that has the typed name, as a reply
@@ -1406,27 +1392,14 @@ export function ComposeDialog(props: ComposeDialogProps) {
         // Kept, unseen, while the details say it: the button under a press that closes them must not move.
         <div className="ib-cp-error" role={errorInDetails ? undefined : 'alert'} data-compose-error={errorInDetails ? undefined : ''} data-in-details={errorInDetails ? '' : undefined}>
           {error}
-          {conflict && (
-            <span className="ib-cp-conflict">
-              <button type="button" className="ib-lnk" onClick={() => void keepDraft()}>
-                Keep mine
-              </button>
-              <button
-                type="button"
-                className="ib-lnk"
-                onClick={() => {
-                  autosave.landed(conflict);
-                  setBody(conflict.body);
-                  setNameState(threadNameStateOf(conflict));
-                  setChosen(conflict.to?.session ?? null);
-                  setConflict(null);
-                  setError(null);
-                }}
-              >
-                Use the other
-              </button>
-            </span>
-          )}
+          {conflict && <DraftConflict onMine={() => void keepDraft()} onOther={() => {
+            autosave.landed(conflict);
+            setBody(conflict.body);
+            setNameState(threadNameStateOf(conflict));
+            setChosen(conflict.to?.session ?? null);
+            setConflict(null);
+            setError(null);
+          }} />}
         </div>
       )}
       {phoneStartIn}
