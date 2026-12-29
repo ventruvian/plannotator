@@ -6306,6 +6306,12 @@
             "type": "string"
           }
         },
+        "stuck": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "sent_annotations": {
           "type": "number"
         },
