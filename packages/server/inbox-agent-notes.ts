@@ -1049,8 +1049,9 @@ export interface NoteRefresh {
   /** The file its record names (resolved). */
   path: string;
   /**
-   * `refreshed`: the block was an earlier version, untouched, and now is this
-   * one (moved above a Gemini or Qwen memory section when it was after one);
+   * `refreshed`: the block was an earlier version, or this one with other
+   * rules, untouched, and now is the one this Inbox writes (moved above a
+   * Gemini or Qwen memory section when it was after one);
    * `moved`: already this version, untouched, and moved above such a section;
    * `shared`: another agent's record named the same file, refreshed for
    * it; `current`: already this version; `edited`: not byte for byte the one
@@ -1225,7 +1226,7 @@ function refreshNoteFileWith(
   const moves = afterMemorySection(read.text, found.start);
   const current = hash === sha256(block);
   if (current && (!moves || !recorded.some((r) => r.block_sha256 === hash))) return "current";
-  // The record alone says whose block it is: with the person's rules in it, no version list holds its hash (#6728).
+  // Its record says whose block it is (ownedBy): with the person's rules in it, no version list holds its hash (#6728).
   const untouched = !fromNewerVersion(found.block) && recorded.some((r) => ownedBy(r, hash));
   // The one exception for a block the person edited: the exact retired sentence inside the block is
   // swapped, every other byte and the record kept (so it still reads as edited, and a second run finds nothing).

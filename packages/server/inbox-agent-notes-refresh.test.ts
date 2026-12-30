@@ -68,8 +68,8 @@ const swapped = (text: string) => text.replace(OLD_REPLY, NEW_REPLY);
 const results = (options?: Parameters<typeof refreshInboxNotes>[2]) => refreshInboxNotes(dataDir, e, options).map((r) => `${r.agent}:${r.result}`);
 
 test("every version's block is frozen: a released note's bytes never change without a new version", () => {
-  // v1 (0.28.x, on users' disks), v2 (never released), v3 (0.28.34, on users' disks), v4 (0.28.36, on users' disks), v5 (on users' disks), v6 (on users' disks), v7 (on users' disks), v8 (0.28.47, on users' disks), v9 (on users' disks), v10 (on users' disks), v11, v12. A change here means notes on disk would read as
-  // the person's edit and never be refreshed again: add a version instead (INBOX_NOTE_VERSION, the old block
+  // v1 (0.28.x, on users' disks), v2 (never released), v3 (0.28.34, on users' disks), v4 (0.28.36, on users' disks), v5 (on users' disks), v6 (on users' disks), v7 (on users' disks), v8 (0.28.47, on users' disks), v9 (on users' disks), v10 (on users' disks), v11, v12. A change here means notes on disk whose
+  // record is lost would read as the person's edit: add a version instead (INBOX_NOTE_VERSION, the old block
   // into INBOX_NOTE_EARLIER_BLOCKS).
   expect([...INBOX_NOTE_EARLIER_BLOCKS, INBOX_NOTE_BLOCK].map(sha)).toEqual([
     "d148fe3c13935975729d19c64323b2ad75c1b2b76b7f22d62178695b8faab628",
