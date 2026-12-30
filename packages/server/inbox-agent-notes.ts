@@ -12,7 +12,7 @@
  * one-time question, Cursor's copied by hand. A Settings switch and
  * `plannotator inbox --notes <ids>` add one too. A note already installed is
  * brought up to the current version by the Inbox's start, only while it is
- * byte for byte an earlier version Plannotator wrote (refreshInboxNotes).
+ * byte for byte what Plannotator wrote there (refreshInboxNotes).
  *
  * Where (honouring CLAUDE_CONFIG_DIR, CODEX_HOME, OPENCODE_CONFIG_DIR /
  * XDG_CONFIG_HOME, PI_CODING_AGENT_DIR, QWEN_HOME and Gemini's and Qwen's
@@ -542,8 +542,8 @@ const isPlannotatorBlock = (hash: string) => hash === sha256(INBOX_NOTE_BLOCK) |
 const ownedBy = (record: Pick<InboxAgentNoteRecord, "block_sha256" | "prior_sha256">, hash: string) =>
   record.block_sha256 === hash || record.prior_sha256 === hash || (record.block_sha256 === sha256(INBOX_NOTE_BLOCK) && EARLIER_BLOCK_HASHES.has(hash));
 
-/** A block this version writes (its start line), whatever rules it carries: one a newer Plannotator wrote is never rewritten here. */
-const thisVersion = (block: string) => block.replace(/\r\n/g, "\n").startsWith(`${INBOX_NOTE_START}\n`);
+/** A block whose start line names a later version than this one, or none this one can read: a newer Plannotator's, never rewritten here. */
+const fromNewerVersion = (block: string) => Number(/^<!-- plannotator-inbox:start v(\d+)\b/.exec(block)?.[1] ?? Infinity) > INBOX_NOTE_VERSION;
 
 /** Where a path leads, as far as it exists (a symlinked folder on its way included). */
 function resolved(path: string): string {
@@ -1053,9 +1053,9 @@ export interface NoteRefresh {
    * one (moved above a Gemini or Qwen memory section when it was after one);
    * `moved`: already this version, untouched, and moved above such a section;
    * `shared`: another agent's record named the same file, refreshed for
-   * it; `current`: already this version; `edited`: not byte for byte a version
-   * Plannotator wrote, or not the one its record names (the person's, left
-   * alone); `none`: no block (the person removed it; never put back);
+   * it; `current`: already this version; `edited`: not byte for byte the one
+   * its record names (the person's), or a newer Plannotator's: left alone;
+   * `none`: no block (the person removed it; never put back);
    * `damaged`: markers other than exactly one start line before exactly one
    * end line; `missing`: no file; `read-only`: the file has no write
    * permission for its owner; `hard-linked`: the file has other hard links
@@ -1080,11 +1080,11 @@ export interface RefreshInboxNotesOptions {
  * Deterministic and conservative, on the same marker rules as every write:
  *  - the block is found only as exactly one start line before exactly one end
  *    line (findBlock); any other markers are damaged and nothing is written;
- *  - it is replaced only when it is byte for byte (line endings aside) a block
- *    an earlier Plannotator wrote, or this version with other rules of the
- *    person's (inboxNoteRules), AND the one its record names (the hash): a
- *    block the person edited is never rewritten, nor a file without a record,
- *    nor a block a newer Plannotator wrote;
+ *  - it is replaced only when it is byte for byte (line endings aside) the one
+ *    its record names (the hash), in this version or an earlier one, whatever
+ *    rules of the person's it carries (inboxNoteRules): a block the person
+ *    edited is never rewritten, nor a file without a record, nor a block a
+ *    newer Plannotator wrote;
  *  - so the person's rules reach every note as they change: this runs again
  *    when Settings saves them (the window's settings route);
  *    the one exception is the retired reply sentence (RETIRED_REPLY_PHRASE),
@@ -1225,8 +1225,8 @@ function refreshNoteFileWith(
   const moves = afterMemorySection(read.text, found.start);
   const current = hash === sha256(block);
   if (current && (!moves || !recorded.some((r) => r.block_sha256 === hash))) return "current";
-  // A block this version wrote with other rules counts as Plannotator's only through its record.
-  const untouched = (current || EARLIER_BLOCK_HASHES.has(hash) || thisVersion(found.block)) && recorded.some((r) => ownedBy(r, hash));
+  // The record alone says whose block it is: with the person's rules in it, no version list holds its hash (#6728).
+  const untouched = !fromNewerVersion(found.block) && recorded.some((r) => ownedBy(r, hash));
   // The one exception for a block the person edited: the exact retired sentence inside the block is
   // swapped, every other byte and the record kept (so it still reads as edited, and a second run finds nothing).
   const patchedBlock = untouched ? null : found.block.split(RETIRED_REPLY_PHRASE).join(CURRENT_REPLY_PHRASE);

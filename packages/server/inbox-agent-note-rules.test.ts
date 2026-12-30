@@ -333,6 +333,33 @@ describe("rules change: the notes follow", () => {
     expect(read(CODEX_FILE())).toBe(`Mine.\n\n${inboxNoteBlockWith(RULES)}\n`);
   });
 
+  /** The Codex file holding a note as an earlier Plannotator left it: its block, and the record naming that block. */
+  const leftByEarlier = (version: number, block: string) => {
+    write(CODEX_FILE(), `Mine.\n\n${block}\n`);
+    mkdirSync(join(dataDir, "inbox"), { recursive: true });
+    writeFileSync(join(dataDir, "inbox", "agent-notes.json"), JSON.stringify({ v: 1, notes: { codex: { path: realpathSync(CODEX_FILE()), created: false, version, block_sha256: sha(block), at: "2026-11-29T00:00:00.000Z" } } }));
+  };
+  /** An earlier version's block carrying rules (notes carry them since v9), as that version wrote it. */
+  const earlierWith = (version: number, rules: string) =>
+    INBOX_NOTE_EARLIER_BLOCKS[version - 1]!.replace("\n<!-- plannotator-inbox:end -->", `\n\n${INBOX_RULES_LEAD}\n${rules}\n<!-- plannotator-inbox:end -->`);
+
+  test("an earlier version's note that already carries rules moves to this version with the rules of the moment (#6728)", () => {
+    for (let version = 9; version <= INBOX_NOTE_EARLIER_BLOCKS.length; version++) {
+      leftByEarlier(version, earlierWith(version, RULES));
+      expect(refreshInboxNotes(dataDir, e, { config: shared(OTHER) }).map((r) => `v${version}:${r.result}`)).toEqual([`v${version}:refreshed`]);
+      expect(read(CODEX_FILE())).toBe(`Mine.\n\n${inboxNoteBlockWith(OTHER)}\n`);
+      expect(refreshInboxNotes(dataDir, e, { config: shared(OTHER) }).map((r) => r.result)).toEqual(["current"]);
+    }
+  });
+
+  test("an earlier version's note with rules that the person edited stays as they left it", () => {
+    leftByEarlier(9, earlierWith(9, RULES));
+    const edited = read(CODEX_FILE()).replace("Keep messages under ten lines.", "Keep messages under five lines.");
+    write(CODEX_FILE(), edited);
+    expect(refreshInboxNotes(dataDir, e, { config: shared(OTHER) }).map((r) => r.result)).toEqual(["edited"]);
+    expect(read(CODEX_FILE())).toBe(edited);
+  });
+
   test("a record left ahead of its note (a crash between the two writes) still owns the block before", () => {
     addInboxNote("codex", dataDir, e, undefined, { config: shared() });
     // The refresh wrote the record for OTHER, then died before the note's rename.
